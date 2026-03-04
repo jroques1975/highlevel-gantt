@@ -36,7 +36,8 @@ const GRID_COLOR       = '#e5e7eb';
 // ---------------------------------------------------------------------------
 // Text-wrap helper (character-count approximation)
 // ---------------------------------------------------------------------------
-function wrapText(text, maxWidth, fontSize, fontWeight = 'normal') {
+// maxLines: max lines before ellipsis truncation (Infinity = no limit)
+function wrapText(text, maxWidth, fontSize, fontWeight = 'normal', maxLines = Infinity) {
   if (!text) return [''];
   if (maxWidth <= 20) return [text];
   const isBold = fontWeight === '600' || fontWeight === '700' || fontWeight === 'bold';
@@ -44,20 +45,28 @@ function wrapText(text, maxWidth, fontSize, fontWeight = 'normal') {
   const charsPerLine = Math.max(4, Math.floor(maxWidth / charWidth));
 
   const words = text.split(' ');
-  const lines = [];
+  const allLines = [];
   let current = '';
 
   for (const word of words) {
     const test = current ? `${current} ${word}` : word;
     if (test.length > charsPerLine && current !== '') {
-      lines.push(current);
+      allLines.push(current);
       current = word;
     } else {
       current = test;
     }
   }
-  if (current) lines.push(current);
-  return lines.length > 0 ? lines : [''];
+  if (current) allLines.push(current);
+  if (allLines.length === 0) return [''];
+
+  if (maxLines === Infinity || allLines.length <= maxLines) return allLines;
+
+  // Truncate to maxLines, ellipsize last line
+  const result = allLines.slice(0, maxLines);
+  const last = result[result.length - 1];
+  result[result.length - 1] = last.slice(0, Math.max(1, charsPerLine - 1)) + '\u2026';
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,31 +192,31 @@ export default function RoadmapChart({
 
   // ── Layout: per-workstream, per-row heights with text-wrap awareness ──────
   const wsLayouts = roadmapData.workstreams.map((ws) => {
-    const { numRows, taskRows } = packTasksIntoRows(ws.tasks);
-    const n = Math.max(numRows, 1);
+    let taskRows, n, taskLines, rowHeights;
 
-    // Pre-compute wrapped lines for each task (only relevant in column mode)
-    const taskLines = ws.tasks.map((t) =>
-      labelMode === 'column'
-        ? wrapText(t.name, taskColW - 12, BAR_FONT_SIZE, '500')
-        : []
-    );
-
-    // Per-packed-row heights: max of effectiveRowHeight and text height
-    const rowHeights = Array.from({ length: n }, (_, r) => {
-      let h = effectiveRowHeight;
-      if (labelMode === 'column') {
-        ws.tasks.forEach((_, tIdx) => {
-          if (taskRows[tIdx] === r) {
-            const lines = taskLines[tIdx];
-            // text block height + 10px vertical padding within the row
-            const th = Math.ceil(lines.length * BAR_FONT_SIZE * 1.4) + 10;
-            h = Math.max(h, th);
-          }
-        });
-      }
-      return h;
-    });
+    if (labelMode === 'column') {
+      // ── Column mode: one dedicated row per task (sequential order).
+      //    This guarantees every label lands at a unique y — no overlap.
+      n         = Math.max(ws.tasks.length, 1);
+      taskRows  = ws.tasks.map((_, i) => i);   // task i → row i
+      taskLines = ws.tasks.map((t) =>
+        wrapText(t.name, taskColW - 12, BAR_FONT_SIZE, '500', 2)
+      );
+      // Each row is tall enough for its task's (max-2-line) label text
+      rowHeights = ws.tasks.length > 0
+        ? ws.tasks.map((_, i) => {
+            const th = Math.ceil(taskLines[i].length * BAR_FONT_SIZE * 1.4) + 10;
+            return Math.max(effectiveRowHeight, th);
+          })
+        : [effectiveRowHeight];
+    } else {
+      // ── Bar mode: horizontal packing to save vertical space (unchanged)
+      const packed = packTasksIntoRows(ws.tasks);
+      n         = Math.max(packed.numRows, 1);
+      taskRows  = packed.taskRows;
+      taskLines = ws.tasks.map(() => []);
+      rowHeights = Array.from({ length: n }, () => effectiveRowHeight);
+    }
 
     // Cumulative y-offsets: rowYOffsets[r] = start of row r relative to (lane_y + WS_PADDING_V)
     const rowYOffsets = rowHeights.reduce((acc, h) => {
@@ -215,9 +224,9 @@ export default function RoadmapChart({
       return acc;
     }, [0]); // rowYOffsets[n] = total row area height
 
-    // Workstream label wrapping (left-aligned, left pad = 8px each side)
-    const wsLines  = wrapText(ws.name, labelWidth - 16, LABEL_FONT_SIZE, '600');
-    const wsTextH  = Math.ceil(wsLines.length * LABEL_FONT_SIZE * 1.4);
+    // Workstream label wrapping (left-aligned, 8px pad each side)
+    const wsLines    = wrapText(ws.name, labelWidth - 16, LABEL_FONT_SIZE, '600');
+    const wsTextH    = Math.ceil(wsLines.length * LABEL_FONT_SIZE * 1.4);
     const wsMinLaneH = wsTextH + WS_PADDING_V * 2 + 8;
 
     const laneHeight = Math.max(rowYOffsets[n] + WS_PADDING_V * 2, wsMinLaneH);
@@ -518,15 +527,16 @@ export default function RoadmapChart({
               ))
             }
 
-            {/* Task column: wrapped task names */}
+            {/* Task column: wrapped task names (one per dedicated row) */}
             {labelMode === 'column' && ws.tasks.map((task, tIdx) => {
-              const row     = taskRows[tIdx];
-              const rowYOff = rowYOffsets[row];
-              const rowH    = rowHeights[row];
-              const lines   = taskLines[tIdx];
-              const totalTH = lines.length * taskLineH;
-              // Vertically centre within row
+              const row      = taskRows[tIdx];   // == tIdx in column mode
+              const rowYOff  = rowYOffsets[row];
+              const rowH     = rowHeights[row];
+              const lines    = taskLines[tIdx];
+              const totalTH  = lines.length * taskLineH;
+              // Vertically centre text block within its dedicated row
               const textStartY = y + WS_PADDING_V + rowYOff + rowH / 2 - totalTH / 2 + BAR_FONT_SIZE * 0.82;
+              const isTruncated = lines[lines.length - 1]?.endsWith('\u2026');
               return (
                 <text
                   key={tIdx}
@@ -534,6 +544,8 @@ export default function RoadmapChart({
                   textAnchor="start" fontSize={BAR_FONT_SIZE} fontWeight="500" fill="#374151"
                   clipPath="url(#task-col-clip)"
                 >
+                  {/* Tooltip: always show full name (browser renders as hover title) */}
+                  <title>{task.name}</title>
                   {lines.map((line, li) => (
                     <tspan key={li} x={labelWidth + 6} dy={li === 0 ? 0 : taskLineH}>{line}</tspan>
                   ))}
