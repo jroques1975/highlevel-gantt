@@ -12,25 +12,57 @@ import {
 // ---------------------------------------------------------------------------
 // Layout constants
 // ---------------------------------------------------------------------------
-const LABEL_WIDTH = 190;
-const TASK_COL_WIDTH = 130;
-const HEADER_HEIGHT = 44;
-const TITLE_HEIGHT = 38;
-const ROW_HEIGHT = 28;
-const WS_PADDING_V = 8;
-const BAR_HEIGHT = 20;
-const BAR_RADIUS = 6;
-const PROGRESS_OFFSET = 3;   // px below bar bottom
-const PROGRESS_HEIGHT = 3;   // px tall
-const BAR_FONT_SIZE = 10.5;
+const DEFAULT_LABEL_WIDTH    = 190;
+const DEFAULT_TASK_COL_WIDTH = 160;
+const MIN_COL_WIDTH          = 140;
+const MAX_COL_WIDTH          = 500;
+
+const HEADER_HEIGHT   = 44;
+const TITLE_HEIGHT    = 38;
+const ROW_HEIGHT      = 28;
+const WS_PADDING_V    = 8;
+const BAR_HEIGHT      = 20;
+const BAR_RADIUS      = 6;
+const PROGRESS_OFFSET = 3;
+const PROGRESS_HEIGHT = 3;
+const BAR_FONT_SIZE   = 10.5;
 const LABEL_FONT_SIZE = 12;
 const HEADER_FONT_SIZE = 10;
-const TITLE_FONT_SIZE = 17;
+const TITLE_FONT_SIZE  = 17;
 const TODAY_LINE_WIDTH = 2;
-const SEPARATOR_COLOR = '#e2e8f0';
-const GRID_COLOR = '#e5e7eb';
+const SEPARATOR_COLOR  = '#e2e8f0';
+const GRID_COLOR       = '#e5e7eb';
 
-// Darken a hex color by reducing HSL lightness by `amount` percentage points.
+// ---------------------------------------------------------------------------
+// Text-wrap helper (character-count approximation)
+// ---------------------------------------------------------------------------
+function wrapText(text, maxWidth, fontSize, fontWeight = 'normal') {
+  if (!text) return [''];
+  if (maxWidth <= 20) return [text];
+  const isBold = fontWeight === '600' || fontWeight === '700' || fontWeight === 'bold';
+  const charWidth = fontSize * (isBold ? 0.62 : 0.56);
+  const charsPerLine = Math.max(4, Math.floor(maxWidth / charWidth));
+
+  const words = text.split(' ');
+  const lines = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (test.length > charsPerLine && current !== '') {
+      lines.push(current);
+      current = word;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [''];
+}
+
+// ---------------------------------------------------------------------------
+// Color helpers
+// ---------------------------------------------------------------------------
 function darkenColor(hex, amount = 25) {
   const r = parseInt(hex.slice(1, 3), 16) / 255;
   const g = parseInt(hex.slice(3, 5), 16) / 255;
@@ -78,16 +110,15 @@ function darkenColor(hex, amount = 25) {
   return `#${toHex(r2)}${toHex(g2)}${toHex(b2)}`;
 }
 
-// Default color palette for workstreams (bar color, lane bg)
 export const DEFAULT_COLORS = [
-  { bar: '#3b82f6', bg: '#eff6ff', text: '#fff' },   // blue
-  { bar: '#10b981', bg: '#ecfdf5', text: '#fff' },   // emerald
-  { bar: '#8b5cf6', bg: '#f5f3ff', text: '#fff' },   // violet
-  { bar: '#f59e0b', bg: '#fffbeb', text: '#fff' },   // amber
-  { bar: '#ef4444', bg: '#fef2f2', text: '#fff' },   // red
-  { bar: '#06b6d4', bg: '#ecfeff', text: '#fff' },   // cyan
-  { bar: '#ec4899', bg: '#fdf2f8', text: '#fff' },   // pink
-  { bar: '#84cc16', bg: '#f7fee7', text: '#1a2e05' },// lime
+  { bar: '#3b82f6', bg: '#eff6ff', text: '#fff' },
+  { bar: '#10b981', bg: '#ecfdf5', text: '#fff' },
+  { bar: '#8b5cf6', bg: '#f5f3ff', text: '#fff' },
+  { bar: '#f59e0b', bg: '#fffbeb', text: '#fff' },
+  { bar: '#ef4444', bg: '#fef2f2', text: '#fff' },
+  { bar: '#06b6d4', bg: '#ecfeff', text: '#fff' },
+  { bar: '#ec4899', bg: '#fdf2f8', text: '#fff' },
+  { bar: '#84cc16', bg: '#f7fee7', text: '#1a2e05' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -98,7 +129,7 @@ export default function RoadmapChart({
   timelineBounds,
   weAreHereDate,
   weAreHereColor,
-  workstreamColors,  // { [wsName]: { bar, bg, text } }
+  workstreamColors,
   showGrid,
   showBackground,
   rowHeight,
@@ -111,12 +142,29 @@ export default function RoadmapChart({
   const internalRef = useRef(null);
   const svgRef = externalSvgRef || internalRef;
 
-  const [isDragging, setIsDragging] = useState(false);
-  const [hovering, setHovering] = useState(false);
+  // WAH drag
+  const [isDragging, setIsDragging]   = useState(false);
+  const [hovering,   setHovering]     = useState(false);
+
+  // Resizable column widths — persisted in localStorage
+  const [labelWidth, setLabelWidth] = useState(() => {
+    const v = localStorage.getItem('roadmap-label-width');
+    return v ? Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Number(v))) : DEFAULT_LABEL_WIDTH;
+  });
+  const [customTaskColWidth, setCustomTaskColWidth] = useState(() => {
+    const v = localStorage.getItem('roadmap-task-col-width');
+    return v ? Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, Number(v))) : DEFAULT_TASK_COL_WIDTH;
+  });
+
+  // Active resize column: null | 'label' | 'task'
+  const [resizing, setResizing]           = useState(null);
+  const [hoveringHandle, setHoveringHandle] = useState(null);
+  // Ref holds start-of-drag values to avoid stale closures in the effect
+  const resizeDragRef = useRef({ startX: 0, startWidth: 0, which: null });
 
   const effectiveRowHeight = rowHeight || ROW_HEIGHT;
 
-  // ── Bail out early if no data ──────────────────────────────────────────────
+  // ── Bail out early if no data ─────────────────────────────────────────────
   if (!roadmapData || !timelineBounds || roadmapData.workstreams.length === 0) {
     return (
       <div className="chart-empty">
@@ -128,93 +176,164 @@ export default function RoadmapChart({
   const { start: tlStart, end: tlEnd } = timelineBounds;
   const ticks = getTicks(tlStart, tlEnd, timelineScale || 'months');
 
-  // ── SVG dimensions ────────────────────────────────────────────────────────
+  // ── Derived dimensions ────────────────────────────────────────────────────
   const totalWidth = Math.max(containerWidth || 900, 600);
-  const taskColWidth = labelMode === 'column' ? TASK_COL_WIDTH : 0;
-  const chartWidth = totalWidth - LABEL_WIDTH - taskColWidth;
+  const taskColW   = labelMode === 'column' ? customTaskColWidth : 0;
+  const chartWidth = totalWidth - labelWidth - taskColW;
 
-  // Pre-compute row packing for each workstream
+  // ── Layout: per-workstream, per-row heights with text-wrap awareness ──────
   const wsLayouts = roadmapData.workstreams.map((ws) => {
     const { numRows, taskRows } = packTasksIntoRows(ws.tasks);
-    return { numRows: Math.max(numRows, 1), taskRows };
+    const n = Math.max(numRows, 1);
+
+    // Pre-compute wrapped lines for each task (only relevant in column mode)
+    const taskLines = ws.tasks.map((t) =>
+      labelMode === 'column'
+        ? wrapText(t.name, taskColW - 12, BAR_FONT_SIZE, '500')
+        : []
+    );
+
+    // Per-packed-row heights: max of effectiveRowHeight and text height
+    const rowHeights = Array.from({ length: n }, (_, r) => {
+      let h = effectiveRowHeight;
+      if (labelMode === 'column') {
+        ws.tasks.forEach((_, tIdx) => {
+          if (taskRows[tIdx] === r) {
+            const lines = taskLines[tIdx];
+            // text block height + 10px vertical padding within the row
+            const th = Math.ceil(lines.length * BAR_FONT_SIZE * 1.4) + 10;
+            h = Math.max(h, th);
+          }
+        });
+      }
+      return h;
+    });
+
+    // Cumulative y-offsets: rowYOffsets[r] = start of row r relative to (lane_y + WS_PADDING_V)
+    const rowYOffsets = rowHeights.reduce((acc, h) => {
+      acc.push(acc[acc.length - 1] + h);
+      return acc;
+    }, [0]); // rowYOffsets[n] = total row area height
+
+    // Workstream label wrapping (left-aligned, left pad = 8px each side)
+    const wsLines  = wrapText(ws.name, labelWidth - 16, LABEL_FONT_SIZE, '600');
+    const wsTextH  = Math.ceil(wsLines.length * LABEL_FONT_SIZE * 1.4);
+    const wsMinLaneH = wsTextH + WS_PADDING_V * 2 + 8;
+
+    const laneHeight = Math.max(rowYOffsets[n] + WS_PADDING_V * 2, wsMinLaneH);
+
+    return { numRows: n, taskRows, rowHeights, rowYOffsets, laneHeight, wsLines, taskLines };
   });
 
   const totalHeight =
     TITLE_HEIGHT +
     HEADER_HEIGHT +
-    wsLayouts.reduce((sum, l) => sum + l.numRows * effectiveRowHeight + WS_PADDING_V * 2, 0) +
-    4; // bottom margin
+    wsLayouts.reduce((sum, l) => sum + l.laneHeight, 0) +
+    4;
 
-  // ── Helper: date → SVG x (accounts for task column offset) ───────────────
-  const dx = (date) => LABEL_WIDTH + taskColWidth + dateToX(date, tlStart, tlEnd, chartWidth);
+  // ── Date → x coordinate ───────────────────────────────────────────────────
+  const dx = (date) => labelWidth + taskColW + dateToX(date, tlStart, tlEnd, chartWidth);
 
-  // ── Helper: clamped bar coords (returns null if task fully outside view) ──
+  // ── Clamped bar coords (null if fully outside view window) ───────────────
   const getBarCoords = (task) => {
     const s = task.startDate < tlStart ? tlStart : task.startDate;
     const e = task.endDate   > tlEnd   ? tlEnd   : task.endDate;
     if (s >= tlEnd || e <= tlStart) return null;
-    const x1 = dx(s);
-    const x2 = dx(e);
+    const x1 = dx(s), x2 = dx(e);
     return { x1, x2, bw: Math.max(2, x2 - x1) };
   };
 
-  // ── Dragging logic ────────────────────────────────────────────────────────
-  const svgXFromEvent = useCallback(
-    (e) => {
-      const rect = svgRef.current?.getBoundingClientRect();
-      if (!rect) return null;
-      const scaleX = totalWidth / rect.width;
-      const rawX = (e.clientX - rect.left) * scaleX;
-      return Math.max(LABEL_WIDTH + taskColWidth, Math.min(totalWidth, rawX));
-    },
-    [svgRef, totalWidth, taskColWidth]
-  );
+  // ── Resize start handler ──────────────────────────────────────────────────
+  const handleResizeStart = useCallback((which, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizeDragRef.current = {
+      startX:     e.clientX,
+      startWidth: which === 'label' ? labelWidth : customTaskColWidth,
+      which,
+    };
+    setResizing(which);
+  }, [labelWidth, customTaskColWidth]);
 
-  const handleMouseDown = useCallback(
-    (e) => {
-      e.preventDefault();
-      setIsDragging(true);
-    },
-    []
-  );
-
-  const handleSvgMouseMove = useCallback(
-    (e) => {
-      if (!isDragging) return;
-      const svgX = svgXFromEvent(e);
-      if (svgX === null) return;
-      const newDate = xToDate(svgX - LABEL_WIDTH - taskColWidth, tlStart, tlEnd, chartWidth);
-      onWeAreHereChange?.(newDate);
-    },
-    [isDragging, svgXFromEvent, tlStart, tlEnd, chartWidth, taskColWidth, onWeAreHereChange]
-  );
-
-  const handleSvgMouseUp = useCallback(() => setIsDragging(false), []);
-
-  // Release drag if mouse leaves window
-  useEffect(() => {
-    const up = () => setIsDragging(false);
-    window.addEventListener('mouseup', up);
-    return () => window.removeEventListener('mouseup', up);
+  // ── WAH drag start ────────────────────────────────────────────────────────
+  const handleMouseDown = useCallback((e) => {
+    e.preventDefault();
+    setIsDragging(true);
   }, []);
 
-  // ── Render helpers ────────────────────────────────────────────────────────
-  const getWSColor = (ws, index) => {
-    return workstreamColors?.[ws.name] || DEFAULT_COLORS[index % DEFAULT_COLORS.length];
-  };
+  // ── SVG x from mouse event (accounts for SVG scaling) ────────────────────
+  const svgXFromEvent = useCallback((e) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const scaleX = totalWidth / rect.width;
+    const rawX   = (e.clientX - rect.left) * scaleX;
+    return Math.max(labelWidth + taskColW, Math.min(totalWidth, rawX));
+  }, [svgRef, totalWidth, labelWidth, taskColW]);
 
-  // Build workstream rows with y offsets
+  // ── Window listeners: WAH drag ────────────────────────────────────────────
+  useEffect(() => {
+    if (!isDragging) return;
+    const onMove = (e) => {
+      const svgX = svgXFromEvent(e);
+      if (svgX === null) return;
+      const newDate = xToDate(svgX - labelWidth - taskColW, tlStart, tlEnd, chartWidth);
+      onWeAreHereChange?.(newDate);
+    };
+    const onUp = () => setIsDragging(false);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup',   onUp);
+    };
+  }, [isDragging, svgXFromEvent, labelWidth, taskColW, tlStart, tlEnd, chartWidth, onWeAreHereChange]);
+
+  // ── Window listeners: column resize ──────────────────────────────────────
+  useEffect(() => {
+    if (!resizing) return;
+    document.body.style.cursor     = 'col-resize';
+    document.body.style.userSelect = 'none';
+    const onMove = (e) => {
+      const { startX, startWidth, which } = resizeDragRef.current;
+      const newW = Math.max(MIN_COL_WIDTH, Math.min(MAX_COL_WIDTH, startWidth + e.clientX - startX));
+      if (which === 'label') {
+        setLabelWidth(newW);
+        localStorage.setItem('roadmap-label-width', newW);
+      } else {
+        setCustomTaskColWidth(newW);
+        localStorage.setItem('roadmap-task-col-width', newW);
+      }
+    };
+    const onUp = () => setResizing(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup',   onUp);
+    return () => {
+      document.body.style.cursor     = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup',   onUp);
+    };
+  }, [resizing]);
+
+  // ── Render helpers ────────────────────────────────────────────────────────
+  const getWSColor = (ws, index) =>
+    workstreamColors?.[ws.name] || DEFAULT_COLORS[index % DEFAULT_COLORS.length];
+
+  // Build y-offset per workstream
   let currentY = TITLE_HEIGHT + HEADER_HEIGHT;
   const wsRows = roadmapData.workstreams.map((ws, wsIdx) => {
     const layout = wsLayouts[wsIdx];
-    const laneHeight = layout.numRows * effectiveRowHeight + WS_PADDING_V * 2;
     const y = currentY;
-    currentY += laneHeight;
-    return { ws, wsIdx, layout, laneHeight, y };
+    currentY += layout.laneHeight;
+    return { ws, wsIdx, layout, y };
   });
 
-  const wahX = weAreHereDate ? dx(weAreHereDate) : null;
+  const wahX    = weAreHereDate ? dx(weAreHereDate) : null;
   const wahLabel = weAreHereDate ? formatWAHDate(weAreHereDate) : '';
+
+  // Line heights for text rendering
+  const wsLineH   = LABEL_FONT_SIZE * 1.4;
+  const taskLineH = BAR_FONT_SIZE   * 1.4;
 
   return (
     <svg
@@ -222,10 +341,11 @@ export default function RoadmapChart({
       width={totalWidth}
       height={totalHeight}
       viewBox={`0 0 ${totalWidth} ${totalHeight}`}
-      style={{ display: 'block', fontFamily: 'Inter, Arial, sans-serif', cursor: isDragging ? 'ew-resize' : 'default' }}
-      onMouseMove={handleSvgMouseMove}
-      onMouseUp={handleSvgMouseUp}
-      onMouseLeave={handleSvgMouseUp}
+      style={{
+        display: 'block',
+        fontFamily: 'Inter, Arial, sans-serif',
+        cursor: isDragging ? 'ew-resize' : 'default',
+      }}
     >
       {/* ── Defs: clip paths ─────────────────────────────────────────────── */}
       <defs>
@@ -234,8 +354,10 @@ export default function RoadmapChart({
             const coords = getBarCoords(task);
             if (!coords) return null;
             const { x1, bw } = coords;
-            const row = layout.taskRows[tIdx];
-            const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
+            const row    = layout.taskRows[tIdx];
+            const rowYOff = layout.rowYOffsets[row];
+            const rowH   = layout.rowHeights[row];
+            const by     = y + WS_PADDING_V + rowYOff + (rowH - BAR_HEIGHT) / 2;
             return (
               <clipPath key={`clip-${wsIdx}-${tIdx}`} id={`clip-${wsIdx}-${tIdx}`}>
                 <rect x={x1 + 3} y={by} width={Math.max(0, bw - 6)} height={BAR_HEIGHT} />
@@ -245,7 +367,7 @@ export default function RoadmapChart({
         )}
         {labelMode === 'column' && (
           <clipPath id="task-col-clip">
-            <rect x={LABEL_WIDTH} y={0} width={TASK_COL_WIDTH - 6} height={totalHeight} />
+            <rect x={labelWidth} y={0} width={taskColW - 6} height={totalHeight} />
           </clipPath>
         )}
       </defs>
@@ -255,197 +377,166 @@ export default function RoadmapChart({
 
       {/* ── Title ────────────────────────────────────────────────────────── */}
       <text
-        x={totalWidth / 2}
-        y={TITLE_HEIGHT / 2 + 7}
-        textAnchor="middle"
-        fontSize={TITLE_FONT_SIZE}
-        fontWeight="700"
-        fill="#1e293b"
+        x={totalWidth / 2} y={TITLE_HEIGHT / 2 + 7}
+        textAnchor="middle" fontSize={TITLE_FONT_SIZE} fontWeight="700" fill="#1e293b"
       >
         {roadmapData.title}
       </text>
 
-      {/* ── Month header background ───────────────────────────────────────── */}
-      <rect
-        x={LABEL_WIDTH + taskColWidth}
-        y={TITLE_HEIGHT}
-        width={chartWidth}
-        height={HEADER_HEIGHT}
-        fill="#f8fafc"
-      />
-      <line
-        x1={LABEL_WIDTH} y1={TITLE_HEIGHT}
-        x2={totalWidth} y2={TITLE_HEIGHT}
-        stroke={SEPARATOR_COLOR}
-      />
-      <line
-        x1={LABEL_WIDTH} y1={TITLE_HEIGHT + HEADER_HEIGHT}
-        x2={totalWidth} y2={TITLE_HEIGHT + HEADER_HEIGHT}
-        stroke={SEPARATOR_COLOR}
-      />
+      {/* ── Timeline header background ────────────────────────────────────── */}
+      <rect x={labelWidth + taskColW} y={TITLE_HEIGHT} width={chartWidth} height={HEADER_HEIGHT} fill="#f8fafc" />
+      <line x1={labelWidth} y1={TITLE_HEIGHT}              x2={totalWidth} y2={TITLE_HEIGHT}              stroke={SEPARATOR_COLOR} />
+      <line x1={labelWidth} y1={TITLE_HEIGHT + HEADER_HEIGHT} x2={totalWidth} y2={TITLE_HEIGHT + HEADER_HEIGHT} stroke={SEPARATOR_COLOR} />
 
       {/* ── Tick labels + vertical grid lines ────────────────────────────── */}
       {ticks.map((tick, i) => {
-        const x = dx(tick);
-        const nextTick = ticks[i + 1];
-        const nextX = nextTick ? dx(nextTick) : LABEL_WIDTH + taskColWidth + chartWidth;
+        const x     = dx(tick);
+        const nextX = ticks[i + 1] ? dx(ticks[i + 1]) : labelWidth + taskColW + chartWidth;
         const cellW = nextX - x;
         const label = formatTickLabel(tick, i, timelineScale || 'months', ticks[i - 1]);
-
         return (
           <g key={i}>
-            {/* Alternating header bg */}
             {i % 2 === 1 && (
               <rect x={x} y={TITLE_HEIGHT} width={cellW} height={HEADER_HEIGHT} fill="#f1f5f9" />
             )}
-            {/* Tick label — suppress if cell too narrow */}
             {cellW >= 20 && (
               <text
-                x={x + cellW / 2}
-                y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
-                textAnchor="middle"
-                fontSize={HEADER_FONT_SIZE}
-                fontWeight="500"
-                fill="#64748b"
+                x={x + cellW / 2} y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
+                textAnchor="middle" fontSize={HEADER_FONT_SIZE} fontWeight="500" fill="#64748b"
               >
                 {label}
               </text>
             )}
-            {/* Vertical grid line */}
             {showGrid && (
-              <line
-                x1={x} y1={TITLE_HEIGHT}
-                x2={x} y2={totalHeight}
-                stroke={GRID_COLOR}
-                strokeWidth={1}
-              />
+              <line x1={x} y1={TITLE_HEIGHT} x2={x} y2={totalHeight} stroke={GRID_COLOR} strokeWidth={1} />
             )}
           </g>
         );
       })}
-      {/* Final right-edge grid line */}
       {showGrid && (
-        <line
-          x1={totalWidth} y1={TITLE_HEIGHT}
-          x2={totalWidth} y2={totalHeight}
-          stroke={GRID_COLOR}
-          strokeWidth={1}
-        />
+        <line x1={totalWidth} y1={TITLE_HEIGHT} x2={totalWidth} y2={totalHeight} stroke={GRID_COLOR} strokeWidth={1} />
       )}
 
-      {/* ── Label column header ───────────────────────────────────────────── */}
-      <rect x={0} y={TITLE_HEIGHT} width={LABEL_WIDTH} height={HEADER_HEIGHT} fill="#f8fafc" />
+      {/* ── Workstream column header ──────────────────────────────────────── */}
+      <rect x={0} y={TITLE_HEIGHT} width={labelWidth} height={HEADER_HEIGHT} fill="#f8fafc" />
       <text
-        x={LABEL_WIDTH / 2}
-        y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
-        textAnchor="middle"
-        fontSize={HEADER_FONT_SIZE}
-        fontWeight="600"
-        fill="#64748b"
+        x={labelWidth / 2} y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
+        textAnchor="middle" fontSize={HEADER_FONT_SIZE} fontWeight="600" fill="#64748b"
       >
         WORKSTREAM
       </text>
+      {/* Separator */}
+      <line x1={labelWidth} y1={TITLE_HEIGHT} x2={labelWidth} y2={totalHeight} stroke={SEPARATOR_COLOR} strokeWidth={1} />
+
+      {/* ── Workstream column resize handle ───────────────────────────────── */}
       <line
-        x1={LABEL_WIDTH} y1={TITLE_HEIGHT}
-        x2={LABEL_WIDTH} y2={totalHeight}
-        stroke={SEPARATOR_COLOR}
-        strokeWidth={1}
+        x1={labelWidth - 0.5} y1={TITLE_HEIGHT + 10}
+        x2={labelWidth - 0.5} y2={TITLE_HEIGHT + HEADER_HEIGHT - 10}
+        stroke={hoveringHandle === 'label' || resizing === 'label' ? '#475569' : '#cbd5e1'}
+        strokeWidth={3} strokeLinecap="round"
+        style={{ pointerEvents: 'none' }}
+      />
+      <rect
+        x={labelWidth - 5} y={TITLE_HEIGHT} width={10} height={HEADER_HEIGHT}
+        fill="transparent" style={{ cursor: 'col-resize' }}
+        onMouseDown={(e) => handleResizeStart('label', e)}
+        onMouseEnter={() => setHoveringHandle('label')}
+        onMouseLeave={() => setHoveringHandle(null)}
       />
 
-      {/* ── Task column header (conditional) ─────────────────────────────── */}
+      {/* ── Task column header + resize handle (conditional) ─────────────── */}
       {labelMode === 'column' && (
         <>
-          <rect x={LABEL_WIDTH} y={TITLE_HEIGHT} width={TASK_COL_WIDTH} height={HEADER_HEIGHT} fill="#f8fafc" />
+          <rect x={labelWidth} y={TITLE_HEIGHT} width={taskColW} height={HEADER_HEIGHT} fill="#f8fafc" />
           <text
-            x={LABEL_WIDTH + TASK_COL_WIDTH / 2}
-            y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
-            textAnchor="middle"
-            fontSize={HEADER_FONT_SIZE}
-            fontWeight="600"
-            fill="#64748b"
+            x={labelWidth + taskColW / 2} y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
+            textAnchor="middle" fontSize={HEADER_FONT_SIZE} fontWeight="600" fill="#64748b"
           >
             TASK
           </text>
+          {/* Separator */}
+          <line x1={labelWidth + taskColW} y1={TITLE_HEIGHT} x2={labelWidth + taskColW} y2={totalHeight} stroke={SEPARATOR_COLOR} strokeWidth={1} />
+          {/* Grip */}
           <line
-            x1={LABEL_WIDTH + TASK_COL_WIDTH} y1={TITLE_HEIGHT}
-            x2={LABEL_WIDTH + TASK_COL_WIDTH} y2={totalHeight}
-            stroke={SEPARATOR_COLOR}
-            strokeWidth={1}
+            x1={labelWidth + taskColW - 0.5} y1={TITLE_HEIGHT + 10}
+            x2={labelWidth + taskColW - 0.5} y2={TITLE_HEIGHT + HEADER_HEIGHT - 10}
+            stroke={hoveringHandle === 'task' || resizing === 'task' ? '#475569' : '#cbd5e1'}
+            strokeWidth={3} strokeLinecap="round"
+            style={{ pointerEvents: 'none' }}
+          />
+          <rect
+            x={labelWidth + taskColW - 5} y={TITLE_HEIGHT} width={10} height={HEADER_HEIGHT}
+            fill="transparent" style={{ cursor: 'col-resize' }}
+            onMouseDown={(e) => handleResizeStart('task', e)}
+            onMouseEnter={() => setHoveringHandle('task')}
+            onMouseLeave={() => setHoveringHandle(null)}
           />
         </>
       )}
 
       {/* ── Workstream lanes ──────────────────────────────────────────────── */}
-      {wsRows.map(({ ws, wsIdx, layout, laneHeight, y }) => {
+      {wsRows.map(({ ws, wsIdx, layout, y }) => {
         const color = getWSColor(ws, wsIdx);
+        const { laneHeight, wsLines, taskLines, rowHeights, rowYOffsets, numRows, taskRows } = layout;
+
+        // Vertically centre the wrapped workstream label within the lane
+        const wsTotalTextH = wsLines.length * wsLineH;
+        const wsTextStartY = y + laneHeight / 2 - wsTotalTextH / 2 + LABEL_FONT_SIZE * 0.82;
 
         return (
           <g key={wsIdx}>
-            {/* Lane background */}
+            {/* Lane background (chart area only) */}
             {showBackground && (
-              <rect
-                x={LABEL_WIDTH + taskColWidth}
-                y={y}
-                width={chartWidth}
-                height={laneHeight}
-                fill={color.bg}
-              />
+              <rect x={labelWidth + taskColW} y={y} width={chartWidth} height={laneHeight} fill={color.bg} />
             )}
 
-            {/* Workstream label area */}
-            <rect x={0} y={y} width={LABEL_WIDTH} height={laneHeight} fill={color.bg} opacity={0.6} />
+            {/* Workstream label area background */}
+            <rect x={0} y={y} width={labelWidth} height={laneHeight} fill={color.bg} opacity={0.6} />
+
+            {/* Workstream label — left-aligned, wrapped */}
             <text
-              x={LABEL_WIDTH / 2}
-              y={y + laneHeight / 2 + 1}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fontSize={LABEL_FONT_SIZE}
-              fontWeight="600"
-              fill="#1e293b"
+              x={8} y={wsTextStartY}
+              textAnchor="start" fontSize={LABEL_FONT_SIZE} fontWeight="600" fill="#1e293b"
             >
-              {ws.name}
+              {wsLines.map((line, li) => (
+                <tspan key={li} x={8} dy={li === 0 ? 0 : wsLineH}>{line}</tspan>
+              ))}
             </text>
 
-            {/* Separator below lane */}
-            <line
-              x1={0} y1={y + laneHeight}
-              x2={totalWidth} y2={y + laneHeight}
-              stroke={SEPARATOR_COLOR}
-              strokeWidth={1}
-            />
+            {/* Lane bottom separator */}
+            <line x1={0} y1={y + laneHeight} x2={totalWidth} y2={y + laneHeight} stroke={SEPARATOR_COLOR} strokeWidth={1} />
 
-            {/* Horizontal sub-row lines (optional, subtle) */}
-            {showGrid && layout.numRows > 1 &&
-              Array.from({ length: layout.numRows - 1 }, (_, r) => (
+            {/* Sub-row dashed separators (variable heights) */}
+            {showGrid && numRows > 1 &&
+              Array.from({ length: numRows - 1 }, (_, r) => (
                 <line
                   key={r}
-                  x1={LABEL_WIDTH + taskColWidth}
-                  y1={y + WS_PADDING_V + (r + 1) * effectiveRowHeight}
-                  x2={totalWidth}
-                  y2={y + WS_PADDING_V + (r + 1) * effectiveRowHeight}
-                  stroke={GRID_COLOR}
-                  strokeWidth={0.5}
-                  strokeDasharray="4,4"
+                  x1={labelWidth + taskColW} y1={y + WS_PADDING_V + rowYOffsets[r + 1]}
+                  x2={totalWidth}            y2={y + WS_PADDING_V + rowYOffsets[r + 1]}
+                  stroke={GRID_COLOR} strokeWidth={0.5} strokeDasharray="4,4"
                 />
               ))
             }
 
-            {/* Per-task labels in task column */}
+            {/* Task column: wrapped task names */}
             {labelMode === 'column' && ws.tasks.map((task, tIdx) => {
-              const row = layout.taskRows[tIdx];
-              const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
+              const row     = taskRows[tIdx];
+              const rowYOff = rowYOffsets[row];
+              const rowH    = rowHeights[row];
+              const lines   = taskLines[tIdx];
+              const totalTH = lines.length * taskLineH;
+              // Vertically centre within row
+              const textStartY = y + WS_PADDING_V + rowYOff + rowH / 2 - totalTH / 2 + BAR_FONT_SIZE * 0.82;
               return (
                 <text
                   key={tIdx}
-                  x={LABEL_WIDTH + 6}
-                  y={by + BAR_HEIGHT / 2 + 1}
-                  dominantBaseline="middle"
-                  fontSize={BAR_FONT_SIZE}
-                  fontWeight="500"
-                  fill="#374151"
+                  x={labelWidth + 6} y={textStartY}
+                  textAnchor="start" fontSize={BAR_FONT_SIZE} fontWeight="500" fill="#374151"
                   clipPath="url(#task-col-clip)"
                 >
-                  {task.name}
+                  {lines.map((line, li) => (
+                    <tspan key={li} x={labelWidth + 6} dy={li === 0 ? 0 : taskLineH}>{line}</tspan>
+                  ))}
                 </text>
               );
             })}
@@ -455,69 +546,41 @@ export default function RoadmapChart({
               const coords = getBarCoords(task);
               if (!coords) return null;
               const { x1, x2, bw } = coords;
-              const row = layout.taskRows[tIdx];
-              const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
-              const clipId = `clip-${wsIdx}-${tIdx}`;
+              const row     = taskRows[tIdx];
+              const rowYOff = rowYOffsets[row];
+              const rowH    = rowHeights[row];
+              // Centre bar vertically within (possibly taller) row
+              const by      = y + WS_PADDING_V + rowYOff + (rowH - BAR_HEIGHT) / 2;
+              const clipId  = `clip-${wsIdx}-${tIdx}`;
               const isNarrow = bw < 50;
 
               return (
                 <g key={tIdx}>
-                  {/* Bar */}
-                  <rect
-                    x={x1}
-                    y={by}
-                    width={bw}
-                    height={BAR_HEIGHT}
-                    rx={BAR_RADIUS}
-                    ry={BAR_RADIUS}
-                    fill={color.bar}
-                    opacity={0.92}
-                  />
-                  {/* Subtle inner highlight */}
-                  <rect
-                    x={x1 + 1}
-                    y={by + 1}
-                    width={Math.max(0, bw - 2)}
-                    height={4}
-                    rx={BAR_RADIUS - 1}
-                    fill="rgba(255,255,255,0.25)"
-                  />
-                  {/* Completion progress line */}
+                  <rect x={x1} y={by} width={bw} height={BAR_HEIGHT} rx={BAR_RADIUS} ry={BAR_RADIUS} fill={color.bar} opacity={0.92} />
+                  <rect x={x1 + 1} y={by + 1} width={Math.max(0, bw - 2)} height={4} rx={BAR_RADIUS - 1} fill="rgba(255,255,255,0.25)" />
                   {task.completion > 0 && (
                     <rect
-                      x={x1}
-                      y={by + BAR_HEIGHT + PROGRESS_OFFSET}
+                      x={x1} y={by + BAR_HEIGHT + PROGRESS_OFFSET}
                       width={Math.max(0, bw * (task.completion / 100))}
-                      height={PROGRESS_HEIGHT}
-                      rx={PROGRESS_HEIGHT / 2}
+                      height={PROGRESS_HEIGHT} rx={PROGRESS_HEIGHT / 2}
                       fill={darkenColor(color.bar)}
                     />
                   )}
-                  {/* Label inside bar (only when labelMode !== 'column') */}
                   {labelMode !== 'column' && !isNarrow && (
                     <text
-                      x={x1 + bw / 2}
-                      y={by + BAR_HEIGHT / 2 + 1}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fontSize={BAR_FONT_SIZE}
-                      fontWeight="500"
-                      fill={color.text || '#fff'}
+                      x={x1 + bw / 2} y={by + BAR_HEIGHT / 2 + 1}
+                      textAnchor="middle" dominantBaseline="middle"
+                      fontSize={BAR_FONT_SIZE} fontWeight="500" fill={color.text || '#fff'}
                       clipPath={`url(#${clipId})`}
                     >
                       {task.name}
                     </text>
                   )}
-                  {/* Label outside bar for narrow bars (only when labelMode !== 'column') */}
                   {labelMode !== 'column' && isNarrow && (
                     <text
-                      x={x2 + 4}
-                      y={by + BAR_HEIGHT / 2 + 1}
-                      textAnchor="start"
-                      dominantBaseline="middle"
-                      fontSize={BAR_FONT_SIZE}
-                      fontWeight="500"
-                      fill="#374151"
+                      x={x2 + 4} y={by + BAR_HEIGHT / 2 + 1}
+                      textAnchor="start" dominantBaseline="middle"
+                      fontSize={BAR_FONT_SIZE} fontWeight="500" fill="#374151"
                     >
                       {task.name}
                     </text>
@@ -530,52 +593,21 @@ export default function RoadmapChart({
       })}
 
       {/* ── "We Are Here" indicator ───────────────────────────────────────── */}
-      {wahX !== null && wahX >= LABEL_WIDTH + taskColWidth && wahX <= totalWidth && (
+      {wahX !== null && wahX >= labelWidth + taskColW && wahX <= totalWidth && (
         <g>
-          {/* Line */}
-          <line
-            x1={wahX}
-            y1={TITLE_HEIGHT}
-            x2={wahX}
-            y2={totalHeight}
-            stroke={weAreHereColor || '#ef4444'}
-            strokeWidth={TODAY_LINE_WIDTH}
-            strokeDasharray="6,3"
-          />
-          {/* Drag handle — invisible wider hit area */}
-          <line
-            x1={wahX}
-            y1={TITLE_HEIGHT}
-            x2={wahX}
-            y2={totalHeight}
-            stroke="transparent"
-            strokeWidth={12}
+          <line x1={wahX} y1={TITLE_HEIGHT} x2={wahX} y2={totalHeight}
+            stroke={weAreHereColor || '#ef4444'} strokeWidth={TODAY_LINE_WIDTH} strokeDasharray="6,3" />
+          <line x1={wahX} y1={TITLE_HEIGHT} x2={wahX} y2={totalHeight}
+            stroke="transparent" strokeWidth={12}
             style={{ cursor: 'ew-resize' }}
             onMouseDown={handleMouseDown}
             onMouseEnter={() => setHovering(true)}
             onMouseLeave={() => setHovering(false)}
           />
-          {/* Top label pill */}
-          <rect
-            x={wahX - 38}
-            y={TITLE_HEIGHT + 2}
-            width={76}
-            height={18}
-            rx={9}
-            fill={weAreHereColor || '#ef4444'}
-          />
-          <text
-            x={wahX}
-            y={TITLE_HEIGHT + 12}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fontSize={9}
-            fontWeight="600"
-            fill="white"
-          >
+          <rect x={wahX - 38} y={TITLE_HEIGHT + 2} width={76} height={18} rx={9} fill={weAreHereColor || '#ef4444'} />
+          <text x={wahX} y={TITLE_HEIGHT + 12} textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight="600" fill="white">
             {wahLabel}
           </text>
-          {/* Triangle pointer */}
           <polygon
             points={`${wahX - 5},${TITLE_HEIGHT + 20} ${wahX + 5},${TITLE_HEIGHT + 20} ${wahX},${TITLE_HEIGHT + 26}`}
             fill={weAreHereColor || '#ef4444'}
