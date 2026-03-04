@@ -405,7 +405,7 @@ export default function RoadmapChart({
         const nextX = ticks[i + 1] ? dx(ticks[i + 1]) : labelWidth + taskColW + chartWidth;
         const cellW = nextX - x;
         const label = timeLabelMode && timeLabelMode !== 'calendar'
-          ? formatTickLabelRelative(i, timelineScale || 'months')
+          ? formatTickLabelRelative(i, timeLabelMode)
           : formatTickLabel(tick, i, timelineScale || 'months', ticks[i - 1]);
         return (
           <g key={i}>

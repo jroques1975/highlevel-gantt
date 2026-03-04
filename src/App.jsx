@@ -133,9 +133,9 @@ export default function App() {
 
   const handleTimeLabelModeChange = useCallback((mode) => {
     setTimeLabelMode(mode);
-    if (mode === 'relativeYears')  setTimelineScale('years');
-    if (mode === 'relativeMonths') setTimelineScale('months');
-    if (mode === 'relativeWeeks')  setTimelineScale('weeks');
+    // Scale is left unchanged — the user controls it via the Scale dropdown.
+    // Auto-switching scale to 'years' when Period to Show is active can produce
+    // zero ticks (no whole year in the window), which breaks the header display.
   }, []);
 
   const handleSaveJSON = () => {
