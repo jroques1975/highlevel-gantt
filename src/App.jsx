@@ -66,6 +66,7 @@ export default function App() {
   const [viewStart, setViewStart] = useState(null);
   const [viewEnd, setViewEnd] = useState(null);
   const [timelineScale, setTimelineScale] = useState('months');
+  const [timeLabelMode, setTimeLabelMode] = useState('calendar');
 
   // UI state
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -130,6 +131,13 @@ export default function App() {
     setWorkstreamColors((prev) => ({ ...prev, [wsName]: color }));
   }, []);
 
+  const handleTimeLabelModeChange = useCallback((mode) => {
+    setTimeLabelMode(mode);
+    if (mode === 'relativeYears')  setTimelineScale('years');
+    if (mode === 'relativeMonths') setTimelineScale('months');
+    if (mode === 'relativeWeeks')  setTimelineScale('weeks');
+  }, []);
+
   const handleSaveJSON = () => {
     if (!roadmapData) return;
     const exportObj = {
@@ -147,6 +155,7 @@ export default function App() {
         viewStart: viewStart ? viewStart.toISOString() : null,
         viewEnd: viewEnd ? viewEnd.toISOString() : null,
         timelineScale,
+        timeLabelMode,
       },
     };
     const json = JSON.stringify(exportObj, null, 2);
@@ -187,6 +196,7 @@ export default function App() {
         setViewStart(s.viewStart ? new Date(s.viewStart) : null);
         setViewEnd(s.viewEnd ? new Date(s.viewEnd) : null);
         setTimelineScale(s.timelineScale ?? 'months');
+        setTimeLabelMode(s.timeLabelMode ?? 'calendar');
       } else {
         // Legacy format — restore only workstream colors and period window
         setWorkstreamColors((prev) => {
@@ -296,6 +306,8 @@ export default function App() {
                 onViewEndChange={setViewEnd}
                 timelineScale={timelineScale}
                 onTimelineScaleChange={setTimelineScale}
+                timeLabelMode={timeLabelMode}
+                onTimeLabelModeChange={handleTimeLabelModeChange}
               />
             )}
           </aside>
@@ -323,6 +335,7 @@ export default function App() {
               containerWidth={containerWidth}
               labelMode={labelMode}
               timelineScale={timelineScale}
+              timeLabelMode={timeLabelMode}
             />
           </div>
           <p className="chart-hint">

@@ -5,6 +5,7 @@ import {
   xToDate,
   getTicks,
   formatTickLabel,
+  formatTickLabelRelative,
   packTasksIntoRows,
   formatWAHDate,
 } from '../utils/dateUtils.js';
@@ -147,6 +148,7 @@ export default function RoadmapChart({
   containerWidth,
   labelMode,
   timelineScale,
+  timeLabelMode,
 }) {
   const internalRef = useRef(null);
   const svgRef = externalSvgRef || internalRef;
@@ -402,7 +404,9 @@ export default function RoadmapChart({
         const x     = dx(tick);
         const nextX = ticks[i + 1] ? dx(ticks[i + 1]) : labelWidth + taskColW + chartWidth;
         const cellW = nextX - x;
-        const label = formatTickLabel(tick, i, timelineScale || 'months', ticks[i - 1]);
+        const label = timeLabelMode && timeLabelMode !== 'calendar'
+          ? formatTickLabelRelative(i, timelineScale || 'months')
+          : formatTickLabel(tick, i, timelineScale || 'months', ticks[i - 1]);
         return (
           <g key={i}>
             {i % 2 === 1 && (

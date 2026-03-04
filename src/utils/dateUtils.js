@@ -147,6 +147,20 @@ export function getTicks(start, end, scale) {
 }
 
 /**
+ * Format a tick label in relative mode (Y1/Y2…, M1/M2…, W1/W2…).
+ * `index` is the 0-based position in the ticks array; the anchor is
+ * implicitly the first tick (= visible timeline start), so the label
+ * is simply the 1-based ordinal.
+ */
+export function formatTickLabelRelative(index, scale) {
+  if (scale === 'years')    return `Y${index + 1}`;
+  if (scale === 'months')   return `M${index + 1}`;
+  if (scale === 'weeks')    return `W${index + 1}`;
+  if (scale === 'quarters') return `Q${index + 1}`;
+  return `${index + 1}`;
+}
+
+/**
  * Format a tick label for display in the timeline header.
  */
 export function formatTickLabel(date, index, scale, prevDate) {

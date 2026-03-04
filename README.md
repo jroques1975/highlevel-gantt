@@ -156,6 +156,19 @@ A draggable vertical line marking today (or any date):
 - **Line color** — pick any color.
 - Drag the line directly on the chart to move it.
 
+### Time Labels
+
+Controls how tick labels in the timeline header are displayed:
+
+| Option | Labels shown | Auto-sets Scale to |
+|--------|--------------|--------------------|
+| **Calendar** (default) | `Mar '26`, `Apr`, … | — (no change) |
+| **Y1, Y2…** | `Y1`, `Y2`, `Y3`, … | Years |
+| **M1, M2…** | `M1`, `M2`, `M3`, … | Months |
+| **W1, W2…** | `W1`, `W2`, `W3`, … | Weeks |
+
+Relative numbering starts from the visible timeline start (Period to Show Start if set, otherwise the earliest task date). Tasks retain their real calendar dates internally. This setting is saved in JSON exports and restored on import.
+
 ### Display
 
 | Control | Description |

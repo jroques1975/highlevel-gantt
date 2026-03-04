@@ -26,6 +26,8 @@ export default function ControlPanel({
   onViewEndChange,
   timelineScale,
   onTimelineScaleChange,
+  timeLabelMode,
+  onTimeLabelModeChange,
 }) {
   const workstreams = roadmapData?.workstreams || [];
 
@@ -67,6 +69,27 @@ export default function ControlPanel({
           <button className="btn btn-secondary flex-1" onClick={handleExportPDF}>
             ⬇ PDF
           </button>
+        </div>
+      </section>
+
+      {/* ── Time Labels ────────────────────────────────────────────────────── */}
+      <section className="cp-section">
+        <h3 className="cp-section-title">Time Labels</h3>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+          {[
+            { value: 'calendar',       label: 'Calendar' },
+            { value: 'relativeYears',  label: 'Y1, Y2…' },
+            { value: 'relativeMonths', label: 'M1, M2…' },
+            { value: 'relativeWeeks',  label: 'W1, W2…' },
+          ].map(({ value, label }) => (
+            <button
+              key={value}
+              className={`btn ${timeLabelMode === value ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => onTimeLabelModeChange(value)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </section>
 
