@@ -1,0 +1,11 @@
+Section,Task,Task Label,Start Date,End Date,Completion %
+Mobilize,governance,Governance & RFP & success metrics,Mar 2026,Apr 2026,100%
+Mobilize,vendor-selection,Vendor shortlist & selection,Apr 2026,May 2026,60%
+Data Foundation,promo-audit,Promo history & master data audit,Apr 2026,Jun 2026,40%
+Data Foundation,integration-design,Integration design (ERP / POS / syndicated),May 2026,Jul 2026,20%
+Build & Configure,workflow-config,Configure workflows & calendars & funds,May 2026,Jun 2026,50%
+Build & Configure,baseline-model,Baseline & lift model configuration,Jun 2026,Aug 2026,0%
+Pilot,go-live,Pilot go-live (1–2 business units),Aug 2026,Sep 2026,0%
+Pilot,model-tuning,Post-pilot model tuning,Sep 2026,Oct 2026,0%
+Scale,rollout,Rollout waves (regions & brands & retailers),Oct 2026,Dec 2026,0%
+Scale,optimization,Optimization expansion (TPO/RGM maturity),Dec 2026,Feb 2027,0%

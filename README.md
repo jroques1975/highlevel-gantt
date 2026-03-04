@@ -1,96 +1,219 @@
 # HighLevel Gantt
 
-A Gantt-style roadmap timeline web app built with React + Vite + SVG.
+A Gantt-style roadmap timeline web app built with React + Vite + pure SVG.
+No canvas, no D3 — everything is rendered as scalable SVG for crisp exports at any size.
 
-## Stack
+---
 
-- **React 18** + **Vite 5**
-- **date-fns 3** — date parsing and formatting
-- **jsPDF** — PDF export
-- Pure SVG rendering (no canvas, no D3)
-
-## Dev server
+## Quick start
 
 ```bash
 npm install
-npm run dev        # runs on port 4000
+npm run dev        # dev server on http://localhost:4000
+npm run build      # production build → dist/
 ```
 
-## Build
-
-```bash
-npm run build      # output → dist/
-```
+---
 
 ## Input formats
 
-### Structured text
+Three ways to get data in:
 
-Paste directly into the textarea:
+### 1. Structured text
+
+Paste directly into the **Input** panel, then click **▶ Parse & Render** (or press `Ctrl+Enter`):
 
 ```
-Title: My Roadmap
+Title: Q1–Q3 Product Roadmap
 Time Scale: Monthly
 
 Workstreams:
 
 Engineering:
-- Feature A | Mar 2026 | Jun 2026
-- Feature B | Apr 2026 | Aug 2026 | 60%
+- API design & review    | Mar 2026 | Apr 2026 | 100%
+- Backend implementation | Apr 2026 | Jun 2026 | 60%
+- Performance tuning     | Jun 2026 | Jul 2026
 
 Design:
-- UX Research | Mar 2026 | Apr 2026 | 100%
-- Visual Design | May 2026 | Jul 2026 | 30%
+- UX research       | Mar 2026 | Apr 2026 | 100%
+- Visual design     | Apr 2026 | May 2026 | 80%
+- Design QA         | Jun 2026 | Jul 2026
 ```
 
-Task lines follow the format:
+**Task line syntax:**
 ```
+- Task Name | Start | End
 - Task Name | Start | End | Completion%
 ```
-`Completion%` is optional (0–100, or decimal 0–1). Omitting it renders no progress line.
 
-Dates accept: `Mar 2026`, `March 2026`, `Mar 26`, `2026-03`, `2026-03-15`, `2026.03.15`, `20260315`.
+`Completion%` is optional (0–100 or decimal 0–1). Omitting it renders no progress line.
 
-### CSV
+**Accepted date formats:**
 
-Supported columns (header row auto-detected, order flexible):
-
-| Column | Aliases |
+| Format | Example |
 |--------|---------|
-| `Section` | — |
-| `Task` | — |
-| `Task Label` | `Label`, `Task Name` |
-| `Start Date` | `Start` |
-| `End Date` | `End` |
-| `Completion %` | `Completion`, `Percent Complete`, `Progress` |
+| `MMM YYYY` | `Mar 2026` |
+| `MMMM YYYY` | `March 2026` |
+| `MMM YY` | `Mar 26` |
+| `YYYY-MM` | `2026-03` |
+| `YYYY-MM-DD` | `2026-03-15` |
+| `YYYY.MM.DD` | `2026.03.15` |
+| `YYYYMMDD` | `20260315` |
+| `MM/YYYY` | `03/2026` |
 
-`Task Label` and `Completion %` are optional. Without `Task Label` the `Task` value is used as the bar label.
+All dates are snapped to the first of their month for timeline placement.
 
-### JSON
+---
 
-Use **Save JSON** / **Load JSON** to persist and restore full roadmap state including colors and the "We Are Here" date.
+### 2. CSV
+
+Upload a `.csv` file via the **Upload** button or drag-and-drop onto the textarea.
+A ready-to-use template is included at [`templates/roadmap-template.csv`](templates/roadmap-template.csv).
+
+**Supported column headers** (case-insensitive, order flexible):
+
+| Column | Accepted header names |
+|--------|-----------------------|
+| Workstream / section | `Section` |
+| Task internal name | `Task` |
+| Bar display label | `Task Label`, `Label`, `Task Name` |
+| Start date | `Start Date`, `Start` |
+| End date | `End Date`, `End` |
+| Completion | `Completion %`, `Completion`, `Percent Complete`, `Progress` |
+
+- `Task Label` and `Completion %` are optional.
+- If `Task Label` is omitted the `Task` value is used as the bar label.
+- Dates follow the same formats as structured text above.
+
+**Minimal CSV example:**
+```csv
+Section,Task,Start,End
+Engineering,API design,Mar 2026,Apr 2026
+Engineering,Backend build,Apr 2026,Jun 2026
+Design,UX research,Mar 2026,Apr 2026
+```
+
+**Full CSV example (all columns):**
+```csv
+Section,Task,Task Label,Start Date,End Date,Completion %
+Engineering,api-design,API Design & Review,Mar 2026,Apr 2026,100%
+Engineering,backend,Backend Implementation,Apr 2026,Jun 2026,60%
+Design,ux-research,UX Research,Mar 2026,Apr 2026,100%
+Design,visual-design,Visual Design,Apr 2026,May 2026,80%
+```
+
+---
+
+### 3. JSON
+
+Use **💾 Save JSON** (top bar) to download the full chart state as a `.json` file.
+Load it back via the **Upload** button. The JSON round-trip preserves:
+
+- Parsed workstream + task data
+- Workstream color overrides
+- "We Are Here" date
+- Custom view period (Period to Show)
+
+---
+
+## Controls panel
+
+Open the sidebar and switch to the **Controls** tab.
+
+### Labels
+
+Choose how task names are displayed:
+
+| Mode | Behaviour |
+|------|-----------|
+| **In Bar** | Task name printed inside the bar (outside if bar is narrow). Non-overlapping tasks are packed into shared horizontal rows to save space. |
+| **In Column** | A dedicated **TASK** column appears to the left of the timeline. Each task gets its own row — labels wrap to 2 lines with ellipsis, and hovering shows the full name. |
+
+### Period to Show
+
+Crop the visible timeline to a specific date window without changing the underlying data.
+
+- Set **Start** and/or **End** dates.
+- The timeline axis, bars, and the "We Are Here" line all clip to the window.
+- Click **Clear period** to restore the full data range.
+- The period is saved in JSON exports and restored on load.
+
+### We Are Here
+
+A draggable vertical line marking today (or any date):
+
+- **Date** — set via the date picker.
+- **Line color** — pick any color.
+- Drag the line directly on the chart to move it.
+
+### Display
+
+| Control | Description |
+|---------|-------------|
+| **Show grid lines** | Toggle vertical/horizontal grid lines |
+| **Lane background colors** | Toggle workstream lane tinting |
+| **Row height** | Slider 20–60 px — controls bar row height |
+| **Scale** | Timeline header unit: **Weeks**, **Months** (default), **Quarters**, **Years** |
+
+### Workstream Colors
+
+Per-workstream color pickers for bar fill and lane background. Click **↺** to reset a workstream to its default palette color.
+
+### Export
+
+| Button | Output |
+|--------|--------|
+| **⬇ PNG** | Rasterizes the SVG to a PNG at screen resolution |
+| **⬇ PDF** | Embeds the chart in an A4-landscape PDF |
+
+---
+
+## Resizable columns
+
+The **WORKSTREAM** and **TASK** columns can be resized by dragging the grip handle on the right edge of each column header.
+
+- **Min width:** 140 px — **Max width:** 500 px
+- Column widths are **persisted in `localStorage`** and restored on next load.
+- Text in both columns wraps when it exceeds the column width (workstream names wrap without limit; task column labels wrap to 2 lines then truncate with `…`).
+
+---
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl+Enter` / `⌘+Enter` | Re-parse the input text and re-render |
+
+---
 
 ## File structure
 
 ```
 src/
   main.jsx                React entry point
-  App.jsx                 Root state: input text, parsed data, controls
+  App.jsx                 Root state: input text, parsed data, all controls
   App.css                 All styles (no CSS modules)
   utils/
     parseRoadmap.js       Text → roadmap object; CSV import; JSON serialize/deserialize
-    dateUtils.js          Timeline bounds, month list, packTasksIntoRows, dateToX/xToDate
+    dateUtils.js          Timeline bounds, tick generation (getTicks/formatTickLabel),
+                          packTasksIntoRows, dateToX/xToDate, input-date helpers
     exportUtils.js        PNG + PDF export via SVG → Canvas → Blob
   components/
-    RoadmapChart.jsx      Core SVG chart; DEFAULT_COLORS palette
-    InputPanel.jsx        Textarea + file upload/save buttons
-    ControlPanel.jsx      Colors, WAH line, display toggles, export buttons
+    RoadmapChart.jsx      Core SVG chart; resizable columns; DEFAULT_COLORS palette
+    InputPanel.jsx        Textarea + file upload/save/drag-drop
+    ControlPanel.jsx      All display controls + export buttons
+templates/
+  roadmap-template.csv   Ready-to-use CSV template
 ```
 
-## Features
+---
 
-- **Completion % progress line** — a 3px darkened-color bar rendered below each task bar
-- **We Are Here line** — draggable date indicator; color configurable
-- **Responsive** — SVG scales to container width via ResizeObserver
-- **Export** — PNG and PDF (progress lines included)
-- **Keyboard shortcut** — Ctrl+Enter to re-parse
+## Stack
+
+| Library | Version | Role |
+|---------|---------|------|
+| React | 18 | UI framework |
+| Vite | 5 | Build tool / dev server |
+| date-fns | 3 | Date parsing, formatting, tick generation |
+| jsPDF | — | PDF export |
+| html2canvas | — | SVG → canvas rasterisation for PNG/PDF |
