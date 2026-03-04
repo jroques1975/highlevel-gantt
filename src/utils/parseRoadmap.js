@@ -305,12 +305,16 @@ export function serializeRoadmap(roadmapData) {
 
 /**
  * Deserialize roadmap data from JSON string.
+ * Supports both the new versioned format { schemaVersion, data, settings }
+ * and the legacy flat format.
  */
 export function deserializeRoadmap(json) {
-  const data = JSON.parse(json);
+  const parsed = JSON.parse(json);
+  // New versioned format uses a `data` key; legacy format is flat
+  const raw = parsed.schemaVersion ? parsed.data : parsed;
   return {
-    ...data,
-    workstreams: data.workstreams.map((ws) => ({
+    ...raw,
+    workstreams: raw.workstreams.map((ws) => ({
       ...ws,
       tasks: ws.tasks.map((t) => ({
         ...t,

@@ -132,10 +132,24 @@ export default function App() {
 
   const handleSaveJSON = () => {
     if (!roadmapData) return;
-    const obj = JSON.parse(serializeRoadmap(roadmapData));
-    if (viewStart) obj.viewStart = viewStart.toISOString();
-    if (viewEnd)   obj.viewEnd   = viewEnd.toISOString();
-    const json = JSON.stringify(obj, null, 2);
+    const exportObj = {
+      schemaVersion: '1.0',
+      savedAt: new Date().toISOString(),
+      data: JSON.parse(serializeRoadmap(roadmapData)),
+      settings: {
+        weAreHereDate: weAreHereDate ? weAreHereDate.toISOString() : null,
+        weAreHereColor,
+        workstreamColors,
+        showGrid,
+        showBackground,
+        rowHeight,
+        labelMode,
+        viewStart: viewStart ? viewStart.toISOString() : null,
+        viewEnd: viewEnd ? viewEnd.toISOString() : null,
+        timelineScale,
+      },
+    };
+    const json = JSON.stringify(exportObj, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -151,18 +165,50 @@ export default function App() {
     setTimelineBounds(bounds);
     setParseError('');
     setInputText(roadmapToText(data));
-    setWorkstreamColors((prev) => {
-      const next = {};
-      data.workstreams.forEach((ws, i) => {
-        next[ws.name] = prev[ws.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
-      });
-      return next;
-    });
+
     try {
-      const parsed = JSON.parse(rawJson);
-      setViewStart(parsed.viewStart ? new Date(parsed.viewStart) : null);
-      setViewEnd(parsed.viewEnd     ? new Date(parsed.viewEnd)   : null);
-    } catch { /* ignore */ }
+      const parsed = rawJson ? JSON.parse(rawJson) : null;
+      if (parsed?.schemaVersion && parsed?.settings) {
+        // New versioned format — restore all settings
+        const s = parsed.settings;
+        setWeAreHereDate(s.weAreHereDate ? new Date(s.weAreHereDate) : new Date());
+        setWeAreHereColor(s.weAreHereColor ?? '#ef4444');
+        setWorkstreamColors(() => {
+          const next = {};
+          data.workstreams.forEach((ws, i) => {
+            next[ws.name] = (s.workstreamColors ?? {})[ws.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+          });
+          return next;
+        });
+        setShowGrid(s.showGrid ?? true);
+        setShowBackground(s.showBackground ?? true);
+        setRowHeight(s.rowHeight ?? 28);
+        setLabelMode(s.labelMode ?? 'bar');
+        setViewStart(s.viewStart ? new Date(s.viewStart) : null);
+        setViewEnd(s.viewEnd ? new Date(s.viewEnd) : null);
+        setTimelineScale(s.timelineScale ?? 'months');
+      } else {
+        // Legacy format — restore only workstream colors and period window
+        setWorkstreamColors((prev) => {
+          const next = {};
+          data.workstreams.forEach((ws, i) => {
+            next[ws.name] = prev[ws.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+          });
+          return next;
+        });
+        setViewStart(parsed?.viewStart ? new Date(parsed.viewStart) : null);
+        setViewEnd(parsed?.viewEnd ? new Date(parsed.viewEnd) : null);
+      }
+    } catch {
+      // Fallback: just init colors from defaults
+      setWorkstreamColors((prev) => {
+        const next = {};
+        data.workstreams.forEach((ws, i) => {
+          next[ws.name] = prev[ws.name] || DEFAULT_COLORS[i % DEFAULT_COLORS.length];
+        });
+        return next;
+      });
+    }
   };
 
   const effectiveBounds =

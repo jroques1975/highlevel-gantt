@@ -107,12 +107,22 @@ Design,visual-design,Visual Design,Apr 2026,May 2026,80%
 ### 3. JSON
 
 Use **💾 Save JSON** (top bar) to download the full chart state as a `.json` file.
-Load it back via the **Upload** button. The JSON round-trip preserves:
+Load it back via the **Upload** button. The JSON round-trip preserves everything — after
+importing a file the chart will look exactly as it did when saved.
 
-- Parsed workstream + task data
-- Workstream color overrides
-- "We Are Here" date
-- Custom view period (Period to Show)
+**What is saved:**
+
+| Category | Fields |
+|----------|--------|
+| Roadmap data | Title, time scale, all workstreams and tasks |
+| Colors | Per-workstream bar + lane colors, "We Are Here" line color |
+| Labels | Label mode (In Bar / In Column) |
+| Timeline | Timeline scale (Weeks / Months / Quarters / Years), Period to Show window |
+| We Are Here | Date position |
+| Display | Grid lines toggle, lane backgrounds toggle, row height |
+
+The file uses a versioned schema (`schemaVersion: "1.0"`) so older JSON files without
+settings are still supported — they load the roadmap data and apply default control values.
 
 ---
 
