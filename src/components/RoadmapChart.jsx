@@ -3,7 +3,8 @@ import { format } from 'date-fns';
 import {
   dateToX,
   xToDate,
-  getMonths,
+  getTicks,
+  formatTickLabel,
   packTasksIntoRows,
   formatWAHDate,
 } from '../utils/dateUtils.js';
@@ -12,6 +13,7 @@ import {
 // Layout constants
 // ---------------------------------------------------------------------------
 const LABEL_WIDTH = 190;
+const TASK_COL_WIDTH = 130;
 const HEADER_HEIGHT = 44;
 const TITLE_HEIGHT = 38;
 const ROW_HEIGHT = 28;
@@ -103,6 +105,8 @@ export default function RoadmapChart({
   onWeAreHereChange,
   svgRef: externalSvgRef,
   containerWidth,
+  labelMode,
+  timelineScale,
 }) {
   const internalRef = useRef(null);
   const svgRef = externalSvgRef || internalRef;
@@ -122,12 +126,12 @@ export default function RoadmapChart({
   }
 
   const { start: tlStart, end: tlEnd } = timelineBounds;
-  const months = getMonths(tlStart, tlEnd);
-  const numMonths = months.length;
+  const ticks = getTicks(tlStart, tlEnd, timelineScale || 'months');
 
   // ── SVG dimensions ────────────────────────────────────────────────────────
   const totalWidth = Math.max(containerWidth || 900, 600);
-  const chartWidth = totalWidth - LABEL_WIDTH;
+  const taskColWidth = labelMode === 'column' ? TASK_COL_WIDTH : 0;
+  const chartWidth = totalWidth - LABEL_WIDTH - taskColWidth;
 
   // Pre-compute row packing for each workstream
   const wsLayouts = roadmapData.workstreams.map((ws) => {
@@ -141,8 +145,18 @@ export default function RoadmapChart({
     wsLayouts.reduce((sum, l) => sum + l.numRows * effectiveRowHeight + WS_PADDING_V * 2, 0) +
     4; // bottom margin
 
-  // ── Helper: date → SVG x ─────────────────────────────────────────────────
-  const dx = (date) => LABEL_WIDTH + dateToX(date, tlStart, tlEnd, chartWidth);
+  // ── Helper: date → SVG x (accounts for task column offset) ───────────────
+  const dx = (date) => LABEL_WIDTH + taskColWidth + dateToX(date, tlStart, tlEnd, chartWidth);
+
+  // ── Helper: clamped bar coords (returns null if task fully outside view) ──
+  const getBarCoords = (task) => {
+    const s = task.startDate < tlStart ? tlStart : task.startDate;
+    const e = task.endDate   > tlEnd   ? tlEnd   : task.endDate;
+    if (s >= tlEnd || e <= tlStart) return null;
+    const x1 = dx(s);
+    const x2 = dx(e);
+    return { x1, x2, bw: Math.max(2, x2 - x1) };
+  };
 
   // ── Dragging logic ────────────────────────────────────────────────────────
   const svgXFromEvent = useCallback(
@@ -151,9 +165,9 @@ export default function RoadmapChart({
       if (!rect) return null;
       const scaleX = totalWidth / rect.width;
       const rawX = (e.clientX - rect.left) * scaleX;
-      return Math.max(LABEL_WIDTH, Math.min(totalWidth, rawX));
+      return Math.max(LABEL_WIDTH + taskColWidth, Math.min(totalWidth, rawX));
     },
-    [svgRef, totalWidth]
+    [svgRef, totalWidth, taskColWidth]
   );
 
   const handleMouseDown = useCallback(
@@ -169,10 +183,10 @@ export default function RoadmapChart({
       if (!isDragging) return;
       const svgX = svgXFromEvent(e);
       if (svgX === null) return;
-      const newDate = xToDate(svgX - LABEL_WIDTH, tlStart, tlEnd, chartWidth);
+      const newDate = xToDate(svgX - LABEL_WIDTH - taskColWidth, tlStart, tlEnd, chartWidth);
       onWeAreHereChange?.(newDate);
     },
-    [isDragging, svgXFromEvent, tlStart, tlEnd, chartWidth, onWeAreHereChange]
+    [isDragging, svgXFromEvent, tlStart, tlEnd, chartWidth, taskColWidth, onWeAreHereChange]
   );
 
   const handleSvgMouseUp = useCallback(() => setIsDragging(false), []);
@@ -188,8 +202,6 @@ export default function RoadmapChart({
   const getWSColor = (ws, index) => {
     return workstreamColors?.[ws.name] || DEFAULT_COLORS[index % DEFAULT_COLORS.length];
   };
-
-  const monthX = (monthDate) => LABEL_WIDTH + dateToX(monthDate, tlStart, tlEnd, chartWidth);
 
   // Build workstream rows with y offsets
   let currentY = TITLE_HEIGHT + HEADER_HEIGHT;
@@ -219,9 +231,9 @@ export default function RoadmapChart({
       <defs>
         {wsRows.map(({ ws, wsIdx, layout, y }) =>
           ws.tasks.map((task, tIdx) => {
-            const x1 = dx(task.startDate);
-            const x2 = dx(task.endDate);
-            const bw = Math.max(0, x2 - x1);
+            const coords = getBarCoords(task);
+            if (!coords) return null;
+            const { x1, bw } = coords;
             const row = layout.taskRows[tIdx];
             const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
             return (
@@ -230,6 +242,11 @@ export default function RoadmapChart({
               </clipPath>
             );
           })
+        )}
+        {labelMode === 'column' && (
+          <clipPath id="task-col-clip">
+            <rect x={LABEL_WIDTH} y={0} width={TASK_COL_WIDTH - 6} height={totalHeight} />
+          </clipPath>
         )}
       </defs>
 
@@ -250,7 +267,7 @@ export default function RoadmapChart({
 
       {/* ── Month header background ───────────────────────────────────────── */}
       <rect
-        x={LABEL_WIDTH}
+        x={LABEL_WIDTH + taskColWidth}
         y={TITLE_HEIGHT}
         width={chartWidth}
         height={HEADER_HEIGHT}
@@ -267,34 +284,33 @@ export default function RoadmapChart({
         stroke={SEPARATOR_COLOR}
       />
 
-      {/* ── Month labels + vertical grid lines ───────────────────────────── */}
-      {months.map((month, i) => {
-        const x = monthX(month);
-        const nextMonth = months[i + 1];
-        const nextX = nextMonth ? monthX(nextMonth) : totalWidth;
+      {/* ── Tick labels + vertical grid lines ────────────────────────────── */}
+      {ticks.map((tick, i) => {
+        const x = dx(tick);
+        const nextTick = ticks[i + 1];
+        const nextX = nextTick ? dx(nextTick) : LABEL_WIDTH + taskColWidth + chartWidth;
         const cellW = nextX - x;
-        const label =
-          month.getMonth() === 0 || i === 0
-            ? format(month, "MMM ''yy")
-            : format(month, 'MMM');
+        const label = formatTickLabel(tick, i, timelineScale || 'months', ticks[i - 1]);
 
         return (
           <g key={i}>
-            {/* Alternating month header bg */}
+            {/* Alternating header bg */}
             {i % 2 === 1 && (
               <rect x={x} y={TITLE_HEIGHT} width={cellW} height={HEADER_HEIGHT} fill="#f1f5f9" />
             )}
-            {/* Month label */}
-            <text
-              x={x + cellW / 2}
-              y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
-              textAnchor="middle"
-              fontSize={HEADER_FONT_SIZE}
-              fontWeight="500"
-              fill="#64748b"
-            >
-              {label}
-            </text>
+            {/* Tick label — suppress if cell too narrow */}
+            {cellW >= 20 && (
+              <text
+                x={x + cellW / 2}
+                y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
+                textAnchor="middle"
+                fontSize={HEADER_FONT_SIZE}
+                fontWeight="500"
+                fill="#64748b"
+              >
+                {label}
+              </text>
+            )}
             {/* Vertical grid line */}
             {showGrid && (
               <line
@@ -336,6 +352,29 @@ export default function RoadmapChart({
         strokeWidth={1}
       />
 
+      {/* ── Task column header (conditional) ─────────────────────────────── */}
+      {labelMode === 'column' && (
+        <>
+          <rect x={LABEL_WIDTH} y={TITLE_HEIGHT} width={TASK_COL_WIDTH} height={HEADER_HEIGHT} fill="#f8fafc" />
+          <text
+            x={LABEL_WIDTH + TASK_COL_WIDTH / 2}
+            y={TITLE_HEIGHT + HEADER_HEIGHT / 2 + 4}
+            textAnchor="middle"
+            fontSize={HEADER_FONT_SIZE}
+            fontWeight="600"
+            fill="#64748b"
+          >
+            TASK
+          </text>
+          <line
+            x1={LABEL_WIDTH + TASK_COL_WIDTH} y1={TITLE_HEIGHT}
+            x2={LABEL_WIDTH + TASK_COL_WIDTH} y2={totalHeight}
+            stroke={SEPARATOR_COLOR}
+            strokeWidth={1}
+          />
+        </>
+      )}
+
       {/* ── Workstream lanes ──────────────────────────────────────────────── */}
       {wsRows.map(({ ws, wsIdx, layout, laneHeight, y }) => {
         const color = getWSColor(ws, wsIdx);
@@ -345,7 +384,7 @@ export default function RoadmapChart({
             {/* Lane background */}
             {showBackground && (
               <rect
-                x={LABEL_WIDTH}
+                x={LABEL_WIDTH + taskColWidth}
                 y={y}
                 width={chartWidth}
                 height={laneHeight}
@@ -380,7 +419,7 @@ export default function RoadmapChart({
               Array.from({ length: layout.numRows - 1 }, (_, r) => (
                 <line
                   key={r}
-                  x1={LABEL_WIDTH}
+                  x1={LABEL_WIDTH + taskColWidth}
                   y1={y + WS_PADDING_V + (r + 1) * effectiveRowHeight}
                   x2={totalWidth}
                   y2={y + WS_PADDING_V + (r + 1) * effectiveRowHeight}
@@ -391,15 +430,34 @@ export default function RoadmapChart({
               ))
             }
 
+            {/* Per-task labels in task column */}
+            {labelMode === 'column' && ws.tasks.map((task, tIdx) => {
+              const row = layout.taskRows[tIdx];
+              const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
+              return (
+                <text
+                  key={tIdx}
+                  x={LABEL_WIDTH + 6}
+                  y={by + BAR_HEIGHT / 2 + 1}
+                  dominantBaseline="middle"
+                  fontSize={BAR_FONT_SIZE}
+                  fontWeight="500"
+                  fill="#374151"
+                  clipPath="url(#task-col-clip)"
+                >
+                  {task.name}
+                </text>
+              );
+            })}
+
             {/* Task bars */}
             {ws.tasks.map((task, tIdx) => {
-              const x1 = dx(task.startDate);
-              const x2 = dx(task.endDate);
-              const bw = Math.max(2, x2 - x1);
+              const coords = getBarCoords(task);
+              if (!coords) return null;
+              const { x1, x2, bw } = coords;
               const row = layout.taskRows[tIdx];
               const by = y + WS_PADDING_V + row * effectiveRowHeight + (effectiveRowHeight - BAR_HEIGHT) / 2;
               const clipId = `clip-${wsIdx}-${tIdx}`;
-
               const isNarrow = bw < 50;
 
               return (
@@ -435,8 +493,8 @@ export default function RoadmapChart({
                       fill={darkenColor(color.bar)}
                     />
                   )}
-                  {/* Label inside bar */}
-                  {!isNarrow && (
+                  {/* Label inside bar (only when labelMode !== 'column') */}
+                  {labelMode !== 'column' && !isNarrow && (
                     <text
                       x={x1 + bw / 2}
                       y={by + BAR_HEIGHT / 2 + 1}
@@ -450,8 +508,8 @@ export default function RoadmapChart({
                       {task.name}
                     </text>
                   )}
-                  {/* Label outside bar (narrow bars) */}
-                  {isNarrow && (
+                  {/* Label outside bar for narrow bars (only when labelMode !== 'column') */}
+                  {labelMode !== 'column' && isNarrow && (
                     <text
                       x={x2 + 4}
                       y={by + BAR_HEIGHT / 2 + 1}
@@ -472,7 +530,7 @@ export default function RoadmapChart({
       })}
 
       {/* ── "We Are Here" indicator ───────────────────────────────────────── */}
-      {wahX !== null && wahX >= LABEL_WIDTH && wahX <= totalWidth && (
+      {wahX !== null && wahX >= LABEL_WIDTH + taskColWidth && wahX <= totalWidth && (
         <g>
           {/* Line */}
           <line

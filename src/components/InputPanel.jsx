@@ -23,7 +23,7 @@ export default function InputPanel({ value, onChange, onParse, onLoad }) {
       if (file.name.endsWith('.json')) {
         try {
           const data = deserializeRoadmap(text);
-          onLoad?.(data);
+          onLoad?.(data, text);
         } catch {
           alert('Invalid JSON roadmap file.');
         }

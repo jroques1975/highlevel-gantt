@@ -4,6 +4,13 @@ import {
   differenceInCalendarMonths,
   format,
   isValid,
+  startOfWeek,
+  addWeeks,
+  startOfQuarter,
+  addQuarters,
+  startOfYear,
+  addYears,
+  getQuarter,
 } from 'date-fns';
 
 /**
@@ -113,6 +120,51 @@ export function packTasksIntoRows(tasks) {
   }
 
   return { numRows: rowEndTimes.length, taskRows };
+}
+
+/**
+ * Returns an array of tick Date objects for the given scale.
+ * 'months' delegates to getMonths(). Others generate week/quarter/year ticks.
+ */
+export function getTicks(start, end, scale) {
+  if (scale === 'months') return getMonths(start, end);
+  const ticks = [];
+  let d;
+  if (scale === 'weeks') {
+    d = startOfWeek(start, { weekStartsOn: 1 });
+    if (d < start) d = addWeeks(d, 1);
+    while (d < end) { ticks.push(d); d = addWeeks(d, 1); }
+  } else if (scale === 'quarters') {
+    d = startOfQuarter(start);
+    while (d < start) d = addQuarters(d, 1);
+    while (d < end) { ticks.push(d); d = addQuarters(d, 1); }
+  } else if (scale === 'years') {
+    d = startOfYear(start);
+    while (d < start) d = addYears(d, 1);
+    while (d < end) { ticks.push(d); d = addYears(d, 1); }
+  }
+  return ticks;
+}
+
+/**
+ * Format a tick label for display in the timeline header.
+ */
+export function formatTickLabel(date, index, scale, prevDate) {
+  if (scale === 'months') {
+    return (index === 0 || date.getMonth() === 0)
+      ? format(date, "MMM ''yy") : format(date, 'MMM');
+  }
+  if (scale === 'weeks') {
+    const newMonth = !prevDate || date.getMonth() !== prevDate.getMonth();
+    return newMonth ? format(date, 'MMM d') : format(date, 'd');
+  }
+  if (scale === 'quarters') {
+    const q = getQuarter(date);
+    const newYear = !prevDate || date.getFullYear() !== prevDate.getFullYear();
+    return (index === 0 || newYear) ? `Q${q} '${format(date, 'yy')}` : `Q${q}`;
+  }
+  if (scale === 'years') return format(date, 'yyyy');
+  return '';
 }
 
 /**

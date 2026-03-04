@@ -61,6 +61,12 @@ export default function App() {
   const [showBackground, setShowBackground] = useState(true);
   const [rowHeight, setRowHeight] = useState(28);
 
+  // New display controls
+  const [labelMode, setLabelMode] = useState('bar');
+  const [viewStart, setViewStart] = useState(null);
+  const [viewEnd, setViewEnd] = useState(null);
+  const [timelineScale, setTimelineScale] = useState('months');
+
   // UI state
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [activeTab, setActiveTab] = useState('input'); // 'input' | 'controls'
@@ -126,7 +132,10 @@ export default function App() {
 
   const handleSaveJSON = () => {
     if (!roadmapData) return;
-    const json = serializeRoadmap(roadmapData);
+    const obj = JSON.parse(serializeRoadmap(roadmapData));
+    if (viewStart) obj.viewStart = viewStart.toISOString();
+    if (viewEnd)   obj.viewEnd   = viewEnd.toISOString();
+    const json = JSON.stringify(obj, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -136,7 +145,7 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleLoadJSON = (data) => {
+  const handleLoadJSON = (data, rawJson) => {
     setRoadmapData(data);
     const bounds = getTimelineBounds(data.workstreams);
     setTimelineBounds(bounds);
@@ -149,7 +158,17 @@ export default function App() {
       });
       return next;
     });
+    try {
+      const parsed = JSON.parse(rawJson);
+      setViewStart(parsed.viewStart ? new Date(parsed.viewStart) : null);
+      setViewEnd(parsed.viewEnd     ? new Date(parsed.viewEnd)   : null);
+    } catch { /* ignore */ }
   };
+
+  const effectiveBounds =
+    viewStart && viewEnd && viewStart < viewEnd && timelineBounds
+      ? { start: viewStart, end: viewEnd }
+      : timelineBounds;
 
   return (
     <div className="app-root">
@@ -223,6 +242,14 @@ export default function App() {
                 rowHeight={rowHeight}
                 onRowHeightChange={setRowHeight}
                 svgRef={svgRef}
+                labelMode={labelMode}
+                onLabelModeChange={setLabelMode}
+                viewStart={viewStart}
+                onViewStartChange={setViewStart}
+                viewEnd={viewEnd}
+                onViewEndChange={setViewEnd}
+                timelineScale={timelineScale}
+                onTimelineScaleChange={setTimelineScale}
               />
             )}
           </aside>
@@ -238,7 +265,7 @@ export default function App() {
           <div className="chart-scroll-wrapper" ref={chartContainerRef}>
             <RoadmapChart
               roadmapData={roadmapData}
-              timelineBounds={timelineBounds}
+              timelineBounds={effectiveBounds}
               weAreHereDate={weAreHereDate}
               weAreHereColor={weAreHereColor}
               workstreamColors={workstreamColors}
@@ -248,6 +275,8 @@ export default function App() {
               onWeAreHereChange={setWeAreHereDate}
               svgRef={svgRef}
               containerWidth={containerWidth}
+              labelMode={labelMode}
+              timelineScale={timelineScale}
             />
           </div>
           <p className="chart-hint">

@@ -18,6 +18,14 @@ export default function ControlPanel({
   rowHeight,
   onRowHeightChange,
   svgRef,
+  labelMode,
+  onLabelModeChange,
+  viewStart,
+  onViewStartChange,
+  viewEnd,
+  onViewEndChange,
+  timelineScale,
+  onTimelineScaleChange,
 }) {
   const workstreams = roadmapData?.workstreams || [];
 
@@ -62,6 +70,25 @@ export default function ControlPanel({
         </div>
       </section>
 
+      {/* ── Labels ─────────────────────────────────────────────────────────── */}
+      <section className="cp-section">
+        <h3 className="cp-section-title">Labels</h3>
+        <div className="cp-row gap-2">
+          <button
+            className={`btn flex-1 ${labelMode === 'bar' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => onLabelModeChange('bar')}
+          >
+            In Bar
+          </button>
+          <button
+            className={`btn flex-1 ${labelMode === 'column' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => onLabelModeChange('column')}
+          >
+            In Column
+          </button>
+        </div>
+      </section>
+
       {/* ── We Are Here ────────────────────────────────────────────────────── */}
       <section className="cp-section">
         <h3 className="cp-section-title">We Are Here</h3>
@@ -86,6 +113,41 @@ export default function ControlPanel({
             onChange={(e) => onWeAreHereColorChange(e.target.value)}
           />
         </div>
+      </section>
+
+      {/* ── Period to Show ──────────────────────────────────────────────────── */}
+      <section className="cp-section">
+        <h3 className="cp-section-title">Period to Show</h3>
+        <div className="cp-row">
+          <label className="cp-label">Start</label>
+          <input
+            type="date"
+            className="cp-input"
+            value={viewStart ? toInputDate(viewStart) : ''}
+            onChange={(e) => onViewStartChange(fromInputDate(e.target.value))}
+          />
+        </div>
+        <div className="cp-row">
+          <label className="cp-label">End</label>
+          <input
+            type="date"
+            className="cp-input"
+            value={viewEnd ? toInputDate(viewEnd) : ''}
+            onChange={(e) => onViewEndChange(fromInputDate(e.target.value))}
+          />
+        </div>
+        {viewStart && viewEnd && viewStart >= viewEnd && (
+          <p style={{ color: '#ef4444', fontSize: 11, margin: '4px 0 0' }}>Start must be before End</p>
+        )}
+        {(viewStart || viewEnd) && (
+          <button
+            className="btn btn-ghost btn-xs"
+            style={{ marginTop: 4 }}
+            onClick={() => { onViewStartChange(null); onViewEndChange(null); }}
+          >
+            Clear period
+          </button>
+        )}
       </section>
 
       {/* ── Display ────────────────────────────────────────────────────────── */}
@@ -120,6 +182,19 @@ export default function ControlPanel({
             />
             <span className="cp-value">{rowHeight}px</span>
           </div>
+        </div>
+        <div className="cp-row" style={{ marginTop: 8 }}>
+          <label className="cp-label">Scale</label>
+          <select
+            className="cp-input"
+            value={timelineScale}
+            onChange={(e) => onTimelineScaleChange(e.target.value)}
+          >
+            <option value="weeks">Weeks</option>
+            <option value="months">Months</option>
+            <option value="quarters">Quarters</option>
+            <option value="years">Years</option>
+          </select>
         </div>
       </section>
 
