@@ -91,6 +91,11 @@ export default function ControlPanel({
             </button>
           ))}
         </div>
+        {timelineScale === 'quarters' && (
+          <p style={{ margin: '6px 0 0', fontSize: 11, color: '#888', lineHeight: 1.4 }}>
+            Relative labels available for Weeks / Months / Years.
+          </p>
+        )}
       </section>
 
       {/* ── Labels ─────────────────────────────────────────────────────────── */}

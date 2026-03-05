@@ -133,9 +133,25 @@ export default function App() {
 
   const handleTimeLabelModeChange = useCallback((mode) => {
     setTimeLabelMode(mode);
-    // Scale is left unchanged — the user controls it via the Scale dropdown.
-    // Auto-switching scale to 'years' when Period to Show is active can produce
-    // zero ticks (no whole year in the window), which breaks the header display.
+    // Sync scale to match the chosen relative label mode.
+    if (mode === 'relativeYears') setTimelineScale('years');
+    else if (mode === 'relativeMonths') setTimelineScale('months');
+    else if (mode === 'relativeWeeks') setTimelineScale('weeks');
+    // calendar → leave scale unchanged
+  }, []);
+
+  const handleTimelineScaleChange = useCallback((scale) => {
+    setTimelineScale(scale);
+    // Sync timeLabelMode to stay compatible with the new scale.
+    setTimeLabelMode((prev) => {
+      if (scale === 'quarters') return 'calendar'; // no relative-quarter mode
+      if (prev === 'calendar') return prev;         // calendar is always valid
+      // prev is a relative mode — update it to match the new scale
+      if (scale === 'years') return 'relativeYears';
+      if (scale === 'months') return 'relativeMonths';
+      if (scale === 'weeks') return 'relativeWeeks';
+      return prev;
+    });
   }, []);
 
   const handleSaveJSON = () => {
@@ -195,8 +211,18 @@ export default function App() {
         setLabelMode(s.labelMode ?? 'bar');
         setViewStart(s.viewStart ? new Date(s.viewStart) : null);
         setViewEnd(s.viewEnd ? new Date(s.viewEnd) : null);
-        setTimelineScale(s.timelineScale ?? 'months');
-        setTimeLabelMode(s.timeLabelMode ?? 'calendar');
+        // Restore scale + label, then enforce sync rules so saved state is always valid.
+        let loadedScale = s.timelineScale ?? 'months';
+        let loadedLabel = s.timeLabelMode ?? 'calendar';
+        if (loadedScale === 'quarters') {
+          loadedLabel = 'calendar';
+        } else if (loadedLabel !== 'calendar') {
+          // relative label wins — force scale to match
+          const labelScale = { relativeYears: 'years', relativeMonths: 'months', relativeWeeks: 'weeks' };
+          loadedScale = labelScale[loadedLabel] ?? loadedScale;
+        }
+        setTimelineScale(loadedScale);
+        setTimeLabelMode(loadedLabel);
       } else {
         // Legacy format — restore only workstream colors and period window
         setWorkstreamColors((prev) => {
@@ -305,7 +331,7 @@ export default function App() {
                 viewEnd={viewEnd}
                 onViewEndChange={setViewEnd}
                 timelineScale={timelineScale}
-                onTimelineScaleChange={setTimelineScale}
+                onTimelineScaleChange={handleTimelineScaleChange}
                 timeLabelMode={timeLabelMode}
                 onTimeLabelModeChange={handleTimeLabelModeChange}
               />
