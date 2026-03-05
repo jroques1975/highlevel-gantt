@@ -422,3 +422,32 @@ body {
 @media (max-width: 768px) {
   .sidebar { width: 260px; }
 }
+
+/* ── View tabs (Gantt | Scorecard) ────────────────────────────────────────── */
+.view-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid #e5e7eb;
+  padding: 0 12px;
+  flex-shrink: 0;
+  background: white;
+}
+.view-tab {
+  padding: 8px 22px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  transition: color 0.15s;
+}
+.view-tab.active {
+  color: #2563eb;
+  border-bottom-color: #2563eb;
+}
+.view-tab:hover:not(.active) {
+  color: #374151;
+}

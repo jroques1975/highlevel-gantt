@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import RoadmapChart, { DEFAULT_COLORS } from './components/RoadmapChart.jsx';
 import InputPanel from './components/InputPanel.jsx';
 import ControlPanel from './components/ControlPanel.jsx';
+import ScorecardView from './components/ScorecardView.jsx';
 import { parseRoadmapText, serializeRoadmap, roadmapToText } from './utils/parseRoadmap.js';
 import { getTimelineBounds } from './utils/dateUtils.js';
 
@@ -61,12 +62,17 @@ export default function App() {
   const [showBackground, setShowBackground] = useState(true);
   const [rowHeight, setRowHeight] = useState(28);
 
-  // New display controls
+  // Display controls
   const [labelMode, setLabelMode] = useState('bar');
   const [viewStart, setViewStart] = useState(null);
   const [viewEnd, setViewEnd] = useState(null);
   const [timelineScale, setTimelineScale] = useState('months');
   const [timeLabelMode, setTimeLabelMode] = useState('calendar');
+
+  // Main view: 'gantt' | 'scorecard'
+  const [mainView, setMainView] = useState('gantt');
+  const [scorecardColumns, setScorecardColumns] = useState(3);
+  const [scorecardTotalPages, setScorecardTotalPages] = useState(1);
 
   // UI state
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -75,6 +81,7 @@ export default function App() {
   // Refs
   const svgRef = useRef(null);
   const chartContainerRef = useRef(null);
+  const scorecardRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(900);
 
   // Measure chart container width responsively
@@ -105,7 +112,6 @@ export default function App() {
       setRoadmapData(data);
       setTimelineBounds(bounds);
       setParseError('');
-      // Reset color overrides for new workstreams (keep existing ones)
       setWorkstreamColors((prev) => {
         const next = {};
         data.workstreams.forEach((ws, i) => {
@@ -133,20 +139,16 @@ export default function App() {
 
   const handleTimeLabelModeChange = useCallback((mode) => {
     setTimeLabelMode(mode);
-    // Sync scale to match the chosen relative label mode.
     if (mode === 'relativeYears') setTimelineScale('years');
     else if (mode === 'relativeMonths') setTimelineScale('months');
     else if (mode === 'relativeWeeks') setTimelineScale('weeks');
-    // calendar → leave scale unchanged
   }, []);
 
   const handleTimelineScaleChange = useCallback((scale) => {
     setTimelineScale(scale);
-    // Sync timeLabelMode to stay compatible with the new scale.
     setTimeLabelMode((prev) => {
-      if (scale === 'quarters') return 'calendar'; // no relative-quarter mode
-      if (prev === 'calendar') return prev;         // calendar is always valid
-      // prev is a relative mode — update it to match the new scale
+      if (scale === 'quarters') return 'calendar';
+      if (prev === 'calendar') return prev;
       if (scale === 'years') return 'relativeYears';
       if (scale === 'months') return 'relativeMonths';
       if (scale === 'weeks') return 'relativeWeeks';
@@ -172,6 +174,8 @@ export default function App() {
         viewEnd: viewEnd ? viewEnd.toISOString() : null,
         timelineScale,
         timeLabelMode,
+        mainView,
+        scorecardColumns,
       },
     };
     const json = JSON.stringify(exportObj, null, 2);
@@ -194,7 +198,6 @@ export default function App() {
     try {
       const parsed = rawJson ? JSON.parse(rawJson) : null;
       if (parsed?.schemaVersion && parsed?.settings) {
-        // New versioned format — restore all settings
         const s = parsed.settings;
         setWeAreHereDate(s.weAreHereDate ? new Date(s.weAreHereDate) : new Date());
         setWeAreHereColor(s.weAreHereColor ?? '#ef4444');
@@ -211,20 +214,19 @@ export default function App() {
         setLabelMode(s.labelMode ?? 'bar');
         setViewStart(s.viewStart ? new Date(s.viewStart) : null);
         setViewEnd(s.viewEnd ? new Date(s.viewEnd) : null);
-        // Restore scale + label, then enforce sync rules so saved state is always valid.
         let loadedScale = s.timelineScale ?? 'months';
         let loadedLabel = s.timeLabelMode ?? 'calendar';
         if (loadedScale === 'quarters') {
           loadedLabel = 'calendar';
         } else if (loadedLabel !== 'calendar') {
-          // relative label wins — force scale to match
           const labelScale = { relativeYears: 'years', relativeMonths: 'months', relativeWeeks: 'weeks' };
           loadedScale = labelScale[loadedLabel] ?? loadedScale;
         }
         setTimelineScale(loadedScale);
         setTimeLabelMode(loadedLabel);
+        setMainView(s.mainView ?? 'gantt');
+        setScorecardColumns(s.scorecardColumns ?? 3);
       } else {
-        // Legacy format — restore only workstream colors and period window
         setWorkstreamColors((prev) => {
           const next = {};
           data.workstreams.forEach((ws, i) => {
@@ -236,7 +238,6 @@ export default function App() {
         setViewEnd(parsed?.viewEnd ? new Date(parsed.viewEnd) : null);
       }
     } catch {
-      // Fallback: just init colors from defaults
       setWorkstreamColors((prev) => {
         const next = {};
         data.workstreams.forEach((ws, i) => {
@@ -334,6 +335,11 @@ export default function App() {
                 onTimelineScaleChange={handleTimelineScaleChange}
                 timeLabelMode={timeLabelMode}
                 onTimeLabelModeChange={handleTimeLabelModeChange}
+                mainView={mainView}
+                scorecardColumns={scorecardColumns}
+                onScorecardColumnsChange={setScorecardColumns}
+                scorecardRef={scorecardRef}
+                scorecardTotalPages={scorecardTotalPages}
               />
             )}
           </aside>
@@ -346,27 +352,58 @@ export default function App() {
               ⚠ {parseError}
             </div>
           )}
-          <div className="chart-scroll-wrapper" ref={chartContainerRef}>
-            <RoadmapChart
-              roadmapData={roadmapData}
-              timelineBounds={effectiveBounds}
-              weAreHereDate={weAreHereDate}
-              weAreHereColor={weAreHereColor}
-              workstreamColors={workstreamColors}
-              showGrid={showGrid}
-              showBackground={showBackground}
-              rowHeight={rowHeight}
-              onWeAreHereChange={setWeAreHereDate}
-              svgRef={svgRef}
-              containerWidth={containerWidth}
-              labelMode={labelMode}
-              timelineScale={timelineScale}
-              timeLabelMode={timeLabelMode}
-            />
+
+          {/* ── View tabs (Gantt | Scorecard) ── */}
+          <div className="view-tabs">
+            <button
+              className={`view-tab ${mainView === 'gantt' ? 'active' : ''}`}
+              onClick={() => setMainView('gantt')}
+            >
+              Gantt
+            </button>
+            <button
+              className={`view-tab ${mainView === 'scorecard' ? 'active' : ''}`}
+              onClick={() => setMainView('scorecard')}
+            >
+              Scorecard
+            </button>
           </div>
-          <p className="chart-hint">
-            Drag the <span style={{ color: '#ef4444' }}>red dashed line</span> to move "We Are Here" · Use <kbd>Ctrl+Enter</kbd> to re-parse
-          </p>
+
+          {mainView === 'gantt' ? (
+            <div className="chart-scroll-wrapper" ref={chartContainerRef}>
+              <RoadmapChart
+                roadmapData={roadmapData}
+                timelineBounds={effectiveBounds}
+                weAreHereDate={weAreHereDate}
+                weAreHereColor={weAreHereColor}
+                workstreamColors={workstreamColors}
+                showGrid={showGrid}
+                showBackground={showBackground}
+                rowHeight={rowHeight}
+                onWeAreHereChange={setWeAreHereDate}
+                svgRef={svgRef}
+                containerWidth={containerWidth}
+                labelMode={labelMode}
+                timelineScale={timelineScale}
+                timeLabelMode={timeLabelMode}
+              />
+            </div>
+          ) : (
+            <div className="chart-scroll-wrapper">
+              <ScorecardView
+                ref={scorecardRef}
+                roadmapData={roadmapData}
+                columns={scorecardColumns}
+                onTotalPagesChange={setScorecardTotalPages}
+              />
+            </div>
+          )}
+
+          {mainView === 'gantt' && (
+            <p className="chart-hint">
+              Drag the <span style={{ color: '#ef4444' }}>red dashed line</span> to move "We Are Here" · Use <kbd>Ctrl+Enter</kbd> to re-parse
+            </p>
+          )}
         </main>
       </div>
     </div>

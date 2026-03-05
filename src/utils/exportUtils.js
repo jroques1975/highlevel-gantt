@@ -33,6 +33,23 @@ export async function exportToPDF(svgEl, filename = 'roadmap.pdf') {
   pdf.save(filename);
 }
 
+/**
+ * Export an SVG element as an SVG file download.
+ */
+export function exportToSVG(svgEl, filename = 'export.svg') {
+  const clone = svgEl.cloneNode(true);
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('width', svgEl.getAttribute('width') || svgEl.viewBox.baseVal.width);
+  bg.setAttribute('height', svgEl.getAttribute('height') || svgEl.viewBox.baseVal.height);
+  bg.setAttribute('fill', 'white');
+  clone.insertBefore(bg, clone.firstChild);
+  const data = new XMLSerializer().serializeToString(clone);
+  const blob = new Blob([data], { type: 'image/svg+xml' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

@@ -118,11 +118,38 @@ importing a file the chart will look exactly as it did when saved.
 | Colors | Per-workstream bar + lane colors, "We Are Here" line color |
 | Labels | Label mode (In Bar / In Column) |
 | Timeline | Timeline scale (Weeks / Months / Quarters / Years), Period to Show window |
+| Time Labels | Label mode (Calendar / Y1 / M1 / W1) — always synced with Scale |
 | We Are Here | Date position |
 | Display | Grid lines toggle, lane backgrounds toggle, row height |
+| View | Active view (Gantt / Scorecard) |
+| Scorecard | Column count |
 
 The file uses a versioned schema (`schemaVersion: "1.0"`) so older JSON files without
 settings are still supported — they load the roadmap data and apply default control values.
+
+---
+
+## Scorecard view
+
+Switch between **Gantt** and **Scorecard** using the tab bar above the chart.
+
+The Scorecard renders the same roadmap data as an executive-ready slide artifact:
+
+- **Section cards** — one card per workstream, laid out top-to-bottom then left-to-right across columns.
+- **Card header** — section title (primary), section completion % (average of all tasks), and a progress bar.
+- **Project rows** — task name | due date (MM/DD/YYYY from end date) | donut chart showing completion.
+- **Donut chart** — green arc = completed, amber track = remaining, percentage in center. Static, no hover required.
+- **Paging** — if cards overflow one page, Prev / Next navigation appears. Each page exports as a separate file.
+
+### Scorecard controls (Controls tab, when Scorecard is active)
+
+| Control | Description |
+|---------|-------------|
+| **Columns** | Slider 1–4 — number of card columns per page (default 3) |
+| **⬇ PNG** | Exports each page as a separate PNG file |
+| **⬇ SVG** | Exports each page as a separate SVG file |
+
+Scorecard settings (`columns`) are saved in JSON exports and restored on load.
 
 ---
 
@@ -182,12 +209,12 @@ Relative numbering starts from the visible timeline start (Period to Show Start 
 
 Per-workstream color pickers for bar fill and lane background. Click **↺** to reset a workstream to its default palette color.
 
-### Export
+### Export (Gantt view)
 
 | Button | Output |
 |--------|--------|
-| **⬇ PNG** | Rasterizes the SVG to a PNG at screen resolution |
-| **⬇ PDF** | Embeds the chart in an A4-landscape PDF |
+| **⬇ PNG** | Rasterizes the SVG to a PNG at 2× resolution |
+| **⬇ PDF** | Embeds the chart in a landscape PDF |
 
 ---
 
@@ -220,9 +247,10 @@ src/
     parseRoadmap.js       Text → roadmap object; CSV import; JSON serialize/deserialize
     dateUtils.js          Timeline bounds, tick generation (getTicks/formatTickLabel),
                           packTasksIntoRows, dateToX/xToDate, input-date helpers
-    exportUtils.js        PNG + PDF export via SVG → Canvas → Blob
+    exportUtils.js        PNG + PDF + SVG export via SVG → Canvas → Blob
   components/
     RoadmapChart.jsx      Core SVG chart; resizable columns; DEFAULT_COLORS palette
+    ScorecardView.jsx     Executive scorecard SVG view; donut charts; multi-page export
     InputPanel.jsx        Textarea + file upload/save/drag-drop
     ControlPanel.jsx      All display controls + export buttons
 templates/
