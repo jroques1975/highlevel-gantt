@@ -3,13 +3,22 @@ import RoadmapChart, { DEFAULT_COLORS } from './components/RoadmapChart.jsx';
 import InputPanel from './components/InputPanel.jsx';
 import ControlPanel from './components/ControlPanel.jsx';
 import ScorecardView from './components/ScorecardView.jsx';
+import OrgChartInputPanel from './components/OrgChartInputPanel.jsx';
+import OrgChartView from './components/OrgChartView.jsx';
+import OrgChartControlPanel from './components/OrgChartControlPanel.jsx';
 import { parseRoadmapText, serializeRoadmap, roadmapToText } from './utils/parseRoadmap.js';
 import { getTimelineBounds } from './utils/dateUtils.js';
+import {
+  parseOrgText,
+  validateOrgData,
+  orgChartToText,
+  serializeOrgChart,
+} from './utils/parseOrgChart.js';
 
 // ---------------------------------------------------------------------------
-// Default sample roadmap text (matches the reference SVG)
+// Default Gantt sample
 // ---------------------------------------------------------------------------
-const DEFAULT_INPUT = `Title: TPM/TPO/RGM Implementation Example (Phased)
+const DEFAULT_GANTT_INPUT = `Title: TPM/TPO/RGM Implementation Example (Phased)
 Time Scale: Monthly
 
 Workstreams:
@@ -36,52 +45,63 @@ Scale:
 `;
 
 // ---------------------------------------------------------------------------
+// Default Org Chart sample
+// ---------------------------------------------------------------------------
+const DEFAULT_ORG_INPUT = `Title: Finance Transformation Org Chart
+Chart Type: Org
+
+People:
+- ceo  | Maria Lopez    | Chief Executive Officer   | Executive             | NONE | NONE
+- cfo  | Daniel Reed    | Chief Financial Officer   | Finance               | ceo  | NONE
+- cio  | Sarah Kim      | Chief Information Officer | IT                    | ceo  | NONE
+- dto1 | Javier Roques  | Sr. Project Manager, DTO  | Digital Transformation| cfo  | cio
+- fin1 | Laura Chen     | Finance Director          | Finance               | cfo  | NONE
+- it1  | Michael Torres | ERP Program Lead          | IT                    | cio  | cfo
+`;
+
+// ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
 export default function App() {
-  // Input text
-  const [inputText, setInputText] = useState(DEFAULT_INPUT);
+  // ── Chart engine ──────────────────────────────────────────────────────────
+  const [chartEngine, setChartEngine] = useState('gantt'); // 'gantt' | 'org'
 
-  // Parsed roadmap data
-  const [roadmapData, setRoadmapData] = useState(() => parseRoadmapText(DEFAULT_INPUT));
+  // ── Gantt state ───────────────────────────────────────────────────────────
+  const [inputText, setInputText] = useState(DEFAULT_GANTT_INPUT);
+  const [roadmapData, setRoadmapData] = useState(() => parseRoadmapText(DEFAULT_GANTT_INPUT));
   const [timelineBounds, setTimelineBounds] = useState(() => {
-    const data = parseRoadmapText(DEFAULT_INPUT);
+    const data = parseRoadmapText(DEFAULT_GANTT_INPUT);
     return getTimelineBounds(data.workstreams);
   });
   const [parseError, setParseError] = useState('');
-
-  // "We Are Here" state
   const [weAreHereDate, setWeAreHereDate] = useState(new Date());
   const [weAreHereColor, setWeAreHereColor] = useState('#ef4444');
-
-  // Workstream color overrides: { [wsName]: { bar, bg, text } }
   const [workstreamColors, setWorkstreamColors] = useState({});
-
-  // Display settings
   const [showGrid, setShowGrid] = useState(true);
   const [showBackground, setShowBackground] = useState(true);
   const [rowHeight, setRowHeight] = useState(28);
-
-  // Display controls
   const [labelMode, setLabelMode] = useState('bar');
   const [viewStart, setViewStart] = useState(null);
   const [viewEnd, setViewEnd] = useState(null);
   const [timelineScale, setTimelineScale] = useState('months');
   const [timeLabelMode, setTimeLabelMode] = useState('calendar');
-
-  // Main view: 'gantt' | 'scorecard'
   const [mainView, setMainView] = useState('gantt');
   const [scorecardColumns, setScorecardColumns] = useState(3);
   const [scorecardTotalPages, setScorecardTotalPages] = useState(1);
-
-  // UI state
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [activeTab, setActiveTab] = useState('input'); // 'input' | 'controls'
+  const [activeTab, setActiveTab] = useState('input');
 
-  // Refs
+  // ── Org Chart state ───────────────────────────────────────────────────────
+  const [orgInputText, setOrgInputText] = useState(DEFAULT_ORG_INPUT);
+  const [orgData, setOrgData] = useState(null);
+  const [orgParseError, setOrgParseError] = useState('');
+  const [orgActiveTab, setOrgActiveTab] = useState('input');
+
+  // ── Refs ──────────────────────────────────────────────────────────────────
   const svgRef = useRef(null);
   const chartContainerRef = useRef(null);
   const scorecardRef = useRef(null);
+  const orgRef = useRef(null);
   const [containerWidth, setContainerWidth] = useState(900);
 
   // Measure chart container width responsively
@@ -96,7 +116,7 @@ export default function App() {
     return () => ro.disconnect();
   }, []);
 
-  // Parse handler
+  // ── Gantt handlers ────────────────────────────────────────────────────────
   const handleParse = useCallback(() => {
     try {
       const data = parseRoadmapText(inputText);
@@ -124,14 +144,17 @@ export default function App() {
     }
   }, [inputText]);
 
-  // Keyboard shortcut: Ctrl+Enter to parse
+  // Keyboard shortcut: Ctrl+Enter to parse (whichever engine is active)
   useEffect(() => {
     const handler = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') handleParse();
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (chartEngine === 'org') handleOrgParse();
+        else handleParse();
+      }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleParse]);
+  }, [handleParse, chartEngine]); // handleOrgParse added via closure below
 
   const handleWorkstreamColorChange = useCallback((wsName, color) => {
     setWorkstreamColors((prev) => ({ ...prev, [wsName]: color }));
@@ -156,7 +179,7 @@ export default function App() {
     });
   }, []);
 
-  const handleSaveJSON = () => {
+  const handleSaveGanttJSON = () => {
     if (!roadmapData) return;
     const exportObj = {
       schemaVersion: '1.0',
@@ -188,7 +211,7 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
-  const handleLoadJSON = (data, rawJson) => {
+  const handleLoadGanttJSON = (data, rawJson) => {
     setRoadmapData(data);
     const bounds = getTimelineBounds(data.workstreams);
     setTimelineBounds(bounds);
@@ -248,11 +271,53 @@ export default function App() {
     }
   };
 
+  // ── Org Chart handlers ────────────────────────────────────────────────────
+  const handleOrgParse = useCallback(() => {
+    try {
+      const data = parseOrgText(orgInputText);
+      const errors = validateOrgData(data);
+      if (errors.length > 0) {
+        setOrgParseError(errors.join('\n'));
+        return;
+      }
+      setOrgData(data);
+      setOrgParseError('');
+    } catch (e) {
+      setOrgParseError(`Parse error: ${e.message}`);
+    }
+  }, [orgInputText]);
+
+  const handleOrgLoad = (data) => {
+    setOrgData(data);
+    setOrgInputText(orgChartToText(data));
+    setOrgParseError('');
+  };
+
+  const handleSaveOrgJSON = () => {
+    if (!orgData) return;
+    const json = serializeOrgChart(orgData);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const filename =
+      (orgData.title || 'org-chart')
+        .replace(/[^a-z0-9\s]/gi, '')
+        .trim()
+        .replace(/\s+/g, '_')
+        .toLowerCase() + '.json';
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // ── Derived ───────────────────────────────────────────────────────────────
   const effectiveBounds =
     viewStart && viewEnd && viewStart < viewEnd && timelineBounds
       ? { start: viewStart, end: viewEnd }
       : timelineBounds;
 
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="app-root">
       {/* ── App Header ──────────────────────────────────────────────────────── */}
@@ -267,10 +332,33 @@ export default function App() {
           </button>
           <span className="app-brand">Roadmap Timeline</span>
         </div>
-        <div className="app-header-right">
-          <button className="btn btn-ghost btn-sm" onClick={handleSaveJSON} title="Save as JSON">
-            💾 Save JSON
+
+        {/* ── Engine switcher ──────────────────────────────────────────────── */}
+        <div className="engine-switcher">
+          <button
+            className={`engine-btn ${chartEngine === 'gantt' ? 'active' : ''}`}
+            onClick={() => setChartEngine('gantt')}
+          >
+            Gantt
           </button>
+          <button
+            className={`engine-btn ${chartEngine === 'org' ? 'active' : ''}`}
+            onClick={() => setChartEngine('org')}
+          >
+            Org Chart
+          </button>
+        </div>
+
+        <div className="app-header-right">
+          {chartEngine === 'gantt' ? (
+            <button className="btn btn-ghost btn-sm" onClick={handleSaveGanttJSON} title="Save as JSON">
+              💾 Save JSON
+            </button>
+          ) : (
+            <button className="btn btn-ghost btn-sm" onClick={handleSaveOrgJSON} title="Save org chart as JSON">
+              💾 Save JSON
+            </button>
+          )}
           <a
             href="https://github.com"
             className="btn btn-ghost btn-sm"
@@ -282,8 +370,8 @@ export default function App() {
       </header>
 
       <div className="app-body">
-        {/* ── Sidebar ──────────────────────────────────────────────────────── */}
-        {sidebarOpen && (
+        {/* ── Sidebar ────────────────────────────────────────────────────────── */}
+        {sidebarOpen && chartEngine === 'gantt' && (
           <aside className="sidebar">
             <div className="sidebar-tabs">
               <button
@@ -305,7 +393,7 @@ export default function App() {
                 value={inputText}
                 onChange={setInputText}
                 onParse={handleParse}
-                onLoad={handleLoadJSON}
+                onLoad={handleLoadGanttJSON}
               />
             )}
 
@@ -345,64 +433,118 @@ export default function App() {
           </aside>
         )}
 
-        {/* ── Chart area ───────────────────────────────────────────────────── */}
+        {sidebarOpen && chartEngine === 'org' && (
+          <aside className="sidebar">
+            <div className="sidebar-tabs">
+              <button
+                className={`sidebar-tab ${orgActiveTab === 'input' ? 'active' : ''}`}
+                onClick={() => setOrgActiveTab('input')}
+              >
+                Input
+              </button>
+              <button
+                className={`sidebar-tab ${orgActiveTab === 'controls' ? 'active' : ''}`}
+                onClick={() => setOrgActiveTab('controls')}
+              >
+                Controls
+              </button>
+            </div>
+
+            {orgActiveTab === 'input' && (
+              <OrgChartInputPanel
+                value={orgInputText}
+                onChange={setOrgInputText}
+                onParse={handleOrgParse}
+                onLoad={handleOrgLoad}
+              />
+            )}
+
+            {orgActiveTab === 'controls' && (
+              <OrgChartControlPanel orgRef={orgRef} orgData={orgData} />
+            )}
+          </aside>
+        )}
+
+        {/* ── Chart area ─────────────────────────────────────────────────────── */}
         <main className="chart-area">
-          {parseError && (
-            <div className="parse-error">
-              ⚠ {parseError}
-            </div>
+
+          {/* ── GANTT ENGINE ─────────────────────────────────────────────────── */}
+          {chartEngine === 'gantt' && (
+            <>
+              {parseError && (
+                <div className="parse-error">⚠ {parseError}</div>
+              )}
+
+              <div className="view-tabs">
+                <button
+                  className={`view-tab ${mainView === 'gantt' ? 'active' : ''}`}
+                  onClick={() => setMainView('gantt')}
+                >
+                  Gantt
+                </button>
+                <button
+                  className={`view-tab ${mainView === 'scorecard' ? 'active' : ''}`}
+                  onClick={() => setMainView('scorecard')}
+                >
+                  Scorecard
+                </button>
+              </div>
+
+              {mainView === 'gantt' ? (
+                <div className="chart-scroll-wrapper" ref={chartContainerRef}>
+                  <RoadmapChart
+                    roadmapData={roadmapData}
+                    timelineBounds={effectiveBounds}
+                    weAreHereDate={weAreHereDate}
+                    weAreHereColor={weAreHereColor}
+                    workstreamColors={workstreamColors}
+                    showGrid={showGrid}
+                    showBackground={showBackground}
+                    rowHeight={rowHeight}
+                    onWeAreHereChange={setWeAreHereDate}
+                    svgRef={svgRef}
+                    containerWidth={containerWidth}
+                    labelMode={labelMode}
+                    timelineScale={timelineScale}
+                    timeLabelMode={timeLabelMode}
+                  />
+                </div>
+              ) : (
+                <div className="chart-scroll-wrapper">
+                  <ScorecardView
+                    ref={scorecardRef}
+                    roadmapData={roadmapData}
+                    columns={scorecardColumns}
+                    onTotalPagesChange={setScorecardTotalPages}
+                  />
+                </div>
+              )}
+
+              {mainView === 'gantt' && (
+                <p className="chart-hint">
+                  Drag the <span style={{ color: '#ef4444' }}>red dashed line</span> to move "We Are Here" · Use <kbd>Ctrl+Enter</kbd> to re-parse
+                </p>
+              )}
+            </>
           )}
 
-          {/* ── View tabs (Gantt | Scorecard) ── */}
-          <div className="view-tabs">
-            <button
-              className={`view-tab ${mainView === 'gantt' ? 'active' : ''}`}
-              onClick={() => setMainView('gantt')}
-            >
-              Gantt
-            </button>
-            <button
-              className={`view-tab ${mainView === 'scorecard' ? 'active' : ''}`}
-              onClick={() => setMainView('scorecard')}
-            >
-              Scorecard
-            </button>
-          </div>
+          {/* ── ORG CHART ENGINE ─────────────────────────────────────────────── */}
+          {chartEngine === 'org' && (
+            <>
+              {orgParseError && (
+                <div className="parse-error org-parse-error">
+                  ⚠ {orgParseError}
+                </div>
+              )}
 
-          {mainView === 'gantt' ? (
-            <div className="chart-scroll-wrapper" ref={chartContainerRef}>
-              <RoadmapChart
-                roadmapData={roadmapData}
-                timelineBounds={effectiveBounds}
-                weAreHereDate={weAreHereDate}
-                weAreHereColor={weAreHereColor}
-                workstreamColors={workstreamColors}
-                showGrid={showGrid}
-                showBackground={showBackground}
-                rowHeight={rowHeight}
-                onWeAreHereChange={setWeAreHereDate}
-                svgRef={svgRef}
-                containerWidth={containerWidth}
-                labelMode={labelMode}
-                timelineScale={timelineScale}
-                timeLabelMode={timeLabelMode}
-              />
-            </div>
-          ) : (
-            <div className="chart-scroll-wrapper">
-              <ScorecardView
-                ref={scorecardRef}
-                roadmapData={roadmapData}
-                columns={scorecardColumns}
-                onTotalPagesChange={setScorecardTotalPages}
-              />
-            </div>
-          )}
+              <div className="chart-scroll-wrapper">
+                <OrgChartView ref={orgRef} orgData={orgData} />
+              </div>
 
-          {mainView === 'gantt' && (
-            <p className="chart-hint">
-              Drag the <span style={{ color: '#ef4444' }}>red dashed line</span> to move "We Are Here" · Use <kbd>Ctrl+Enter</kbd> to re-parse
-            </p>
+              <p className="chart-hint">
+                Use <kbd>Ctrl+Enter</kbd> to re-parse · Export via Controls tab
+              </p>
+            </>
           )}
         </main>
       </div>

@@ -129,6 +129,94 @@ settings are still supported — they load the roadmap data and apply default co
 
 ---
 
+## Org Chart engine
+
+Switch between **Gantt** and **Org Chart** using the engine buttons in the top bar.
+
+The Org Chart engine renders a hierarchical org chart as a pure SVG, supporting both solid (direct report) and dotted (indirect/matrix) reporting lines.
+
+### Input format
+
+Paste into the **Input** panel and click **▶ Parse & Render** (or press `Ctrl+Enter`):
+
+```
+Title: Finance Transformation Org Chart
+Chart Type: Org
+
+People:
+- ceo  | Maria Lopez    | Chief Executive Officer   | Executive              | NONE | NONE
+- cfo  | Daniel Reed    | Chief Financial Officer   | Finance                | ceo  | NONE
+- cio  | Sarah Kim      | Chief Information Officer | IT                     | ceo  | NONE
+- pm1  | Ana Rivera     | Program Manager           | Digital Transformation | cfo  | cio
+- ba1  | James Patel    | Business Analyst          | Transformation         | pm1  | cfo;cio
+```
+
+**People line syntax:**
+```
+- id | Full Name | Job Title | Department | managerId | dottedLineManagerIds
+```
+
+| Field | Description |
+|-------|-------------|
+| `id` | Unique short identifier (no spaces) |
+| `Full Name` | Display name on the card |
+| `Job Title` | Shown below the name |
+| `Department` | Controls the card accent color |
+| `managerId` | Solid-line manager's `id`, or `NONE` for top-level |
+| `dottedLineManagerIds` | Dotted-line manager(s), or `NONE`. Separate multiple with `;` |
+
+### CSV import
+
+Click **Import File** to load a `.csv` file. Download a ready-to-use template with the **⬇ CSV Template** button.
+
+**Supported column headers** (case-insensitive):
+
+| Column | Accepted header names |
+|--------|-----------------------|
+| ID | `id` |
+| Name | `Name`, `name` |
+| Title | `Title`, `title` |
+| Department | `Department`, `department` |
+| Manager | `managerId`, `manager_id`, `ManagerId` |
+| Dotted-line managers | `dottedLineManagerIds`, `dotted_line_manager_ids` |
+
+**Minimal CSV example:**
+```csv
+id,Name,Title,Department,managerId,dottedLineManagerIds
+ceo,Maria Lopez,Chief Executive Officer,Executive,NONE,NONE
+cfo,Daniel Reed,Chief Financial Officer,Finance,ceo,NONE
+pm1,Ana Rivera,Program Manager,Transformation,cfo,cio
+```
+
+### Validation & error handling
+
+Before loading, imports are validated for:
+
+- Missing required fields (`id`, `Name`)
+- Duplicate IDs
+- Unknown manager references
+- Self-referencing managers
+- **Management cycles** (e.g. A manages B and B manages A) — these would cause the renderer to hang, so they are blocked
+
+If errors are found they appear in a red box below the textarea. Click **⬇ Download Errors** to save them as `import-errors.txt` for offline review or sharing.
+
+> **Note:** The chart only loads if there are no validation errors. Fix the issues in your file and re-import.
+
+### JSON save / load
+
+Use **💾 Save JSON** (top bar) to download the org chart as a `.json` file. Load it back via **Upload JSON**. JSON files are also validated before loading.
+
+### Export
+
+Export options are in the **Controls** tab when the Org Chart engine is active:
+
+| Button | Output |
+|--------|--------|
+| **⬇ SVG** | Downloads the chart as a scalable SVG |
+| **⬇ PDF** | Embeds the chart in a landscape PDF |
+
+---
+
 ## Scorecard view
 
 Switch between **Gantt** and **Scorecard** using the tab bar above the chart.
@@ -240,21 +328,24 @@ The **WORKSTREAM** and **TASK** columns can be resized by dragging the grip hand
 
 ```
 src/
-  main.jsx                React entry point
-  App.jsx                 Root state: input text, parsed data, all controls
-  App.css                 All styles (no CSS modules)
+  main.jsx                    React entry point
+  App.jsx                     Root state: Gantt + Org Chart engines, all controls
+  App.css                     All styles (no CSS modules)
   utils/
-    parseRoadmap.js       Text → roadmap object; CSV import; JSON serialize/deserialize
-    dateUtils.js          Timeline bounds, tick generation (getTicks/formatTickLabel),
-                          packTasksIntoRows, dateToX/xToDate, input-date helpers
-    exportUtils.js        PNG + PDF + SVG export via SVG → Canvas → Blob
+    parseRoadmap.js           Text → roadmap object; CSV import; JSON serialize/deserialize
+    parseOrgChart.js          Org chart text/CSV/JSON parse, validate, serialize
+    dateUtils.js              Timeline bounds, tick generation, packTasksIntoRows, dateToX/xToDate
+    exportUtils.js            PNG + PDF + SVG export via SVG → Canvas → Blob
   components/
-    RoadmapChart.jsx      Core SVG chart; resizable columns; DEFAULT_COLORS palette
-    ScorecardView.jsx     Executive scorecard SVG view; donut charts; multi-page export
-    InputPanel.jsx        Textarea + file upload/save/drag-drop
-    ControlPanel.jsx      All display controls + export buttons
+    RoadmapChart.jsx          Core SVG Gantt chart; resizable columns; DEFAULT_COLORS palette
+    ScorecardView.jsx         Executive scorecard SVG view; donut charts; multi-page export
+    InputPanel.jsx            Gantt textarea + file upload/save/drag-drop
+    ControlPanel.jsx          Gantt display controls + export buttons
+    OrgChartInputPanel.jsx    Org chart textarea + CSV import + JSON upload/drag-drop
+    OrgChartView.jsx          Org chart SVG renderer; tree layout; dotted-line connectors
+    OrgChartControlPanel.jsx  Org chart export controls
 templates/
-  roadmap-template.csv   Ready-to-use CSV template
+  roadmap-template.csv        Ready-to-use Gantt CSV template
 ```
 
 ---
